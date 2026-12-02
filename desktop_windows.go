@@ -86,6 +86,9 @@ func iniciarEscritorio(rutaDatos, direccion string) error {
 	defer vista.Destroy()
 	vista.SetSize(420, 440, webview2.HintMin)
 	hwnd := uintptr(vista.Window())
+	if err := prepararMarco(vista, hwnd); err != nil {
+		log.Printf("se usará la barra de título de Windows: %v", err)
+	}
 	mux.HandleFunc("GET /api/instancia", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Call-Counter-Ventana", strconv.FormatUint(uint64(hwnd), 10))
 		io.WriteString(w, id)

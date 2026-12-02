@@ -12,6 +12,7 @@
     let tema = raiz.dataset.temaGuardado;
     if (!tema) { try { tema = localStorage.getItem("tema"); } catch {} }
     raiz.dataset.tema = tema === "oscuro" ? "oscuro" : "claro";
+    if (window.marcoCallCounter) raiz.dataset.escritorio = "";
   }
 </script>
 <style>
@@ -97,6 +98,38 @@
   ::-webkit-scrollbar-thumb:hover { border-width: 2.5px; }
   html.desplazando::-webkit-scrollbar-thumb,
   .desplazando::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--texto) 34%, transparent); }
+
+  /* ================= marco de escritorio ================= */
+  .barra-ventana { display: none; }
+  :root[data-escritorio] .barra-ventana {
+    position: sticky; top: 0; z-index: 140; display: flex; height: 36px;
+    background: var(--fondo-2); border-bottom: 1px solid var(--linea-suave);
+    color: var(--texto-2); user-select: none; -webkit-user-select: none;
+  }
+  .arrastre-ventana {
+    display: flex; align-items: center; flex: 1; min-width: 0; gap: 8px; padding-inline: 12px;
+    font-size: 12px; font-weight: 600; letter-spacing: 0; cursor: default; touch-action: none;
+  }
+  .arrastre-ventana img { width: 16px; height: 16px; pointer-events: none; }
+  .controles-ventana { display: flex; align-items: center; gap: 1px; padding-inline: 4px 9px; }
+  .control-ventana {
+    display: grid; place-items: center; position: relative; width: 24px; height: 26px;
+    padding: 0; border: 0; border-radius: 8px; background: transparent; color: #1f1f24; cursor: pointer;
+  }
+  .control-ventana::before {
+    content: ""; position: absolute; width: 13px; height: 13px; border-radius: 50%;
+    background: var(--semaforo); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .13);
+  }
+  .control-ventana[data-accion="minimizar"] { --semaforo: #ffbd2e; }
+  .control-ventana[data-accion="maximizar"] { --semaforo: #28c840; }
+  .control-ventana[data-accion="cerrar"] { --semaforo: #ff5f57; }
+  .marca-ventana { z-index: 1; opacity: 0; font: 700 13px/1 var(--font); }
+  .controles-ventana:hover .marca-ventana, .control-ventana:focus-visible .marca-ventana { opacity: 1; }
+  .control-ventana:active::before { filter: brightness(.85); }
+  @media (forced-colors: active) {
+    .control-ventana::before { box-shadow: none; border: 1px solid ButtonText; }
+    .marca-ventana { opacity: 1; }
+  }
 
   /* ================= cabecera ================= */
   .cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 32px; }
@@ -454,6 +487,17 @@
 </style>
 </head>
 <body>
+<div class="barra-ventana">
+  <div class="arrastre-ventana" id="arrastreVentana">
+    <img src="/favicon.ico?v=conteo-1" alt="" draggable="false">
+    <span>Call Counter</span>
+  </div>
+  <div class="controles-ventana" id="controlesVentana" role="group" aria-label="Controles de ventana">
+    <button type="button" class="control-ventana" data-accion="minimizar" aria-label="Minimizar" title="Minimizar"><span class="marca-ventana" aria-hidden="true">−</span></button>
+    <button type="button" class="control-ventana" data-accion="maximizar" id="maximizarVentana" aria-label="Maximizar" title="Maximizar"><span class="marca-ventana" aria-hidden="true">+</span></button>
+    <button type="button" class="control-ventana" data-accion="cerrar" aria-label="Cerrar" title="Cerrar"><span class="marca-ventana" aria-hidden="true">×</span></button>
+  </div>
+</div>
 <main>
   <header class="cabecera">
     <div>
@@ -572,7 +616,7 @@
     </section>
   </div>
 </main>
-<footer class="pie-app">Call Counter · Creado por Miguel Bigott · Versión 1.1.0</footer>
+<footer class="pie-app">Call Counter · Creado por Miguel Bigott · Versión 1.1.1</footer>
 
 <!-- calendario flotante -->
 <div class="calendario" id="calendario" role="dialog" aria-label="Elegir fecha" hidden>
@@ -1447,12 +1491,69 @@ addEventListener("pointermove", e => {
   });
 }, { passive: true });
 
+/* ---------- barra de título de Windows ---------- */
+const marcoEscritorio = document.documentElement.hasAttribute("data-escritorio");
+
+function actualizarMarco(accion) {
+  if (!marcoEscritorio) return;
+  window.ventanaApp(accion, [0, 0]).then(maximizada => {
+    const boton = $("maximizarVentana");
+    const etiqueta = maximizada ? "Restaurar tamaño" : "Maximizar";
+    boton.setAttribute("aria-label", etiqueta);
+    boton.title = etiqueta;
+    boton.firstElementChild.textContent = maximizada ? "↙" : "+";
+  }).catch(error => console.warn(error));
+}
+
+if (marcoEscritorio) {
+  const arrastre = $("arrastreVentana");
+  let origen, delta, cuadro;
+  function moverMarco() {
+    cuadro = 0;
+    window.ventanaApp("mover", delta).catch(error => console.warn(error));
+  }
+  arrastre.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    arrastre.setPointerCapture(event.pointerId);
+    origen = { x: event.screenX, y: event.screenY, escala: devicePixelRatio };
+    window.ventanaApp("iniciar-movimiento", [0, 0]).catch(error => console.warn(error));
+  });
+  arrastre.addEventListener("pointermove", event => {
+    if (!origen || !event.isPrimary) return;
+    const x = event.screenX - origen.x;
+    const y = event.screenY - origen.y;
+    if (!delta && Math.abs(x) + Math.abs(y) < 4) return;
+    delta = [Math.round(x * origen.escala), Math.round(y * origen.escala)];
+    if (!cuadro) cuadro = requestAnimationFrame(moverMarco);
+  });
+  arrastre.addEventListener("lostpointercapture", () => {
+    if (cuadro) {
+      cancelAnimationFrame(cuadro);
+      moverMarco();
+    }
+    origen = delta = null;
+  });
+  arrastre.addEventListener("dblclick", event => {
+    if (event.button === 0) actualizarMarco("maximizar");
+  });
+  $("controlesVentana").addEventListener("click", event => {
+    const boton = event.target.closest("button");
+    if (boton) actualizarMarco(boton.dataset.accion);
+  });
+  let finDeAjuste;
+  window.addEventListener("resize", () => {
+    clearTimeout(finDeAjuste);
+    finDeAjuste = setTimeout(() => actualizarMarco("estado"), 100);
+  });
+}
+
 /* ---------- modo día / noche: círculo que crece desde el botón ---------- */
 let temaEnCurso = false;
 let colaTema = Promise.resolve();
 const temaActual = () => document.documentElement.dataset.tema === "oscuro" ? "oscuro" : "claro";
 function ponerTema(t) {
   document.documentElement.dataset.tema = t;
+  actualizarMarco(t);
 }
 function guardarTema(t, inicial = false) {
   try { localStorage.setItem("tema", t); } catch {}
@@ -1497,6 +1598,7 @@ $("tema").addEventListener("click", () => {
   t.finished.then(iconoTema, iconoTema).finally(() => { temaEnCurso = false; });
 });
 iconoTema();
+actualizarMarco(temaActual());
 if (!document.documentElement.dataset.temaGuardado) {
   // Migra la elección anterior del navegador solo si todavía no hay una preferencia del contador.
   try {
