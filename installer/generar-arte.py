@@ -51,15 +51,13 @@ def lateral():
     imagen = Image.new("RGB", (ancho * ESCALA, alto * ESCALA), TINTA)
     dibujo = ImageDraw.Draw(imagen)
     dibujo.rounded_rectangle(
-        tuple(coordenada * ESCALA for coordenada in (65, 147, 263, 345)),
+        tuple(coordenada * ESCALA for coordenada in (65, 176, 263, 374)),
         radius=44 * ESCALA,
         fill="white",
     )
-    dibujar_marca(dibujo, (164 * ESCALA, 246 * ESCALA), 153 * ESCALA)
+    dibujar_marca(dibujo, (164 * ESCALA, 275 * ESCALA), 153 * ESCALA)
     titulo = ImageFont.truetype("seguisb.ttf", size=38 * ESCALA)
-    firma = ImageFont.truetype("segoeui.ttf", size=20 * ESCALA)
-    dibujo.text((164 * ESCALA, 401 * ESCALA), "Call Counter", "white", titulo, anchor="mm")
-    dibujo.text((164 * ESCALA, 452 * ESCALA), "Miguel Bigott", "#bdbdc5", firma, anchor="mm")
+    dibujo.text((164 * ESCALA, 430 * ESCALA), "Call Counter", "white", titulo, anchor="mm")
     return imagen.resize((ancho, alto), Image.Resampling.LANCZOS)
 
 
