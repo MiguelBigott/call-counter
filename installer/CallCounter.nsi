@@ -12,6 +12,11 @@ SetCompressor /SOLID lzma
 !define INNO "Software\Microsoft\Windows\CurrentVersion\Uninstall\{4B797437-27B6-472E-95C3-CD55D96EBA50}_is1"
 !define WEBVIEW "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
+!macro ActualizarIcono RUTA
+  ; SHCNE_UPDATEITEM con SHCNF_PATHW para actualizar solo los recursos de Call Counter.
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x5, w "${RUTA}", p 0)'
+!macroend
+
 Name "${APP}"
 OutFile "..\dist\CallCounter-Setup-${VERSION}-windows-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\${APP}"
@@ -72,6 +77,7 @@ FunctionEnd
 
 Function CrearAccesoEscritorio
   CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
+  !insertmacro ActualizarIcono "$DESKTOP\${APP}.lnk"
 FunctionEnd
 
 Function VersionWebView
@@ -138,6 +144,8 @@ Section "Instalar"
     Abort
   ${EndIf}
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
+  !insertmacro ActualizarIcono "$INSTDIR\${EXE}"
+  !insertmacro ActualizarIcono "$SMPROGRAMS\${APP}.lnk"
   ${If} ${Silent}
     Call CrearAccesoEscritorio
   ${ElseIf} ${FileExists} "$DESKTOP\${APP}.lnk"
