@@ -22,6 +22,10 @@ import (
 var static embed.FS
 
 const formatoFecha = "2006-01-02"
+const direccionLocal = "127.0.0.1:8080"
+
+// El instalador compila CallCounter.exe con este modo habilitado.
+var modoEscritorio = "no"
 
 // umbral (en %) para considerar que hay cambio real entre periodos
 const umbralTendencia = 5.0
@@ -289,15 +293,41 @@ func main() {
 	if exe, err := os.Executable(); err == nil {
 		dirExe = filepath.Dir(exe)
 	}
-	rutaDatos := flag.String("data", filepath.Join(dirExe, "llamadas.json"), "archivo donde se guardan los datos")
-	addr := flag.String("addr", "127.0.0.1:8080", "dirección del servidor")
+	escritorio := modoEscritorio == "si"
+	dirDatos := dirExe
+	if escritorio {
+		var err error
+		dirDatos, err = directorioEscritorio()
+		if err != nil {
+			mostrarErrorEscritorio(err)
+			os.Exit(1)
+		}
+	}
+	rutaDatos := flag.String("data", filepath.Join(dirDatos, "llamadas.json"), "archivo donde se guardan los datos")
+	addr := flag.String("addr", direccionLocal, "dirección del servidor")
 	flag.Parse()
-
-	almacen, err := abrirAlmacen(*rutaDatos)
+	if escritorio {
+		if err := iniciarEscritorio(*rutaDatos, *addr); err != nil {
+			mostrarErrorEscritorio(err)
+			os.Exit(1)
+		}
+		return
+	}
+	mux, err := prepararServidor(*rutaDatos)
 	if err != nil {
 		log.Fatal(err)
 	}
-	rutaTema := *rutaDatos + ".tema"
+	log.Printf("Datos en: %s", *rutaDatos)
+	log.Printf("Abre http://%s", *addr)
+	log.Fatal(http.ListenAndServe(*addr, mux))
+}
+
+func prepararServidor(rutaDatos string) (*http.ServeMux, error) {
+	almacen, err := abrirAlmacen(rutaDatos)
+	if err != nil {
+		return nil, err
+	}
+	rutaTema := rutaDatos + ".tema"
 	temaEnDisco, _ := os.ReadFile(rutaTema)
 	temaGuardado := string(temaEnDisco)
 	if !temaValido(temaGuardado) {
@@ -420,7 +450,5 @@ func main() {
 		responderJSON(w, http.StatusOK, calcular(almacen.copia(), time.Now()))
 	})
 
-	log.Printf("Datos en: %s", *rutaDatos)
-	log.Printf("Abre http://%s", *addr)
-	log.Fatal(http.ListenAndServe(*addr, mux))
+	return mux, nil
 }

@@ -2,6 +2,7 @@
 /llamadas.json
 /llamadas.json.*
 *.tema
+*.puerto
 *.tmp
 *.xlsx
 *.pdf
