@@ -1,19 +1,29 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/webviewloader"
+	"golang.org/x/sys/windows"
 )
+
+const tituloVentana = "Call Counter"
 
 func directorioEscritorio() (string, error) {
 	dir := os.Getenv("LOCALAPPDATA")
@@ -47,14 +57,40 @@ func iniciarEscritorio(rutaDatos, direccion string) error {
 	if err != nil {
 		return err
 	}
-	mux.HandleFunc("GET /api/instancia", func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, id)
-	})
 	listener, err := escucharLocal(direccion)
 	if err != nil {
 		return fmt.Errorf("no se pudo iniciar el contador: %w", err)
 	}
 	defer listener.Close()
+
+	versionWebView, err := webviewloader.GetInstalledVersion()
+	if err != nil || versionWebView == "" {
+		return errors.New("No se encontró Microsoft WebView2. Ejecuta de nuevo el instalador de Call Counter para instalarlo")
+	}
+	if archivo, err := os.OpenFile(filepath.Join(filepath.Dir(rutaDatos), "call-counter.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
+		defer archivo.Close()
+		log.SetOutput(archivo)
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	vista := webview2.NewWithOptions(webview2.WebViewOptions{
+		AutoFocus: true,
+		DataPath:  filepath.Join(filepath.Dir(rutaDatos), "webview"),
+		WindowOptions: webview2.WindowOptions{
+			Title: tituloVentana, Width: 1120, Height: 760, Center: true, IconId: 1,
+		},
+	})
+	if vista == nil {
+		return errors.New("No se pudo crear la ventana de Call Counter")
+	}
+	defer vista.Destroy()
+	vista.SetSize(420, 440, webview2.HintMin)
+	hwnd := uintptr(vista.Window())
+	mux.HandleFunc("GET /api/instancia", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Call-Counter-Ventana", strconv.FormatUint(uint64(hwnd), 10))
+		io.WriteString(w, id)
+	})
+
 	puerto := listener.Addr().(*net.TCPAddr).Port
 	if err := guardarEnDisco(rutaPuerto, []byte(strconv.Itoa(puerto))); err != nil {
 		return fmt.Errorf("no se pudo guardar el puerto de la aplicación: %w", err)
@@ -64,12 +100,24 @@ func iniciarEscritorio(rutaDatos, direccion string) error {
 	servidor := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	defer servidor.Close()
 	termino := make(chan error, 1)
-	go func() { termino <- servidor.Serve(listener) }()
-	url := urlLocal(puerto)
-	if err := abrirNavegador(url); err != nil {
-		mostrarErrorEscritorio(err)
+	go func() {
+		err := servidor.Serve(listener)
+		termino <- err
+		if !errors.Is(err, http.ErrServerClosed) {
+			vista.Destroy()
+		}
+	}()
+	vista.Navigate(urlLocal(puerto))
+	vista.Run()
+	ctx, cancelar := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelar()
+	if err := servidor.Shutdown(ctx); err != nil {
+		return err
 	}
-	return <-termino
+	if err := <-termino; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 func escucharLocal(direccion string) (net.Listener, error) {
@@ -96,7 +144,7 @@ func abrirInstanciaExistente(rutaPuerto, id string) error {
 		},
 	}
 	defer cliente.CloseIdleConnections()
-	for hasta := time.Now().Add(4 * time.Second); time.Now().Before(hasta); time.Sleep(80 * time.Millisecond) {
+	for hasta := time.Now().Add(12 * time.Second); time.Now().Before(hasta); time.Sleep(80 * time.Millisecond) {
 		b, err := os.ReadFile(rutaPuerto)
 		puerto, errPuerto := strconv.Atoi(string(b))
 		if err != nil || errPuerto != nil || puerto < 1 || puerto > 65535 {
@@ -110,16 +158,22 @@ func abrirInstanciaExistente(rutaPuerto, id string) error {
 		cuerpo, err := io.ReadAll(io.LimitReader(r.Body, int64(len(id)+1)))
 		r.Body.Close()
 		if err == nil && r.StatusCode == http.StatusOK && string(cuerpo) == id {
-			return abrirNavegador(url)
+			hwnd, err := strconv.ParseUint(r.Header.Get("X-Call-Counter-Ventana"), 10, 64)
+			if err == nil && restaurarVentana(uintptr(hwnd)) {
+				return nil
+			}
 		}
 	}
 	return fmt.Errorf("Call Counter sigue iniciando o no responde. Vuelve a intentar desde el acceso directo")
 }
 
 var (
-	createMutexW  = syscall.NewLazyDLL("kernel32.dll").NewProc("CreateMutexW")
-	shellExecuteW = syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW")
-	messageBoxW   = syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW")
+	createMutexW        = windows.NewLazySystemDLL("kernel32.dll").NewProc("CreateMutexW")
+	user32              = windows.NewLazySystemDLL("user32.dll")
+	getWindowTextW      = user32.NewProc("GetWindowTextW")
+	showWindowAsync     = user32.NewProc("ShowWindowAsync")
+	isIconic            = user32.NewProc("IsIconic")
+	setForegroundWindow = user32.NewProc("SetForegroundWindow")
 )
 
 func reservarInstancia(id string) (syscall.Handle, bool, error) {
@@ -131,20 +185,21 @@ func reservarInstancia(id string) (syscall.Handle, bool, error) {
 	return syscall.Handle(h), err == syscall.ERROR_ALREADY_EXISTS, nil
 }
 
-func abrirNavegador(url string) error {
-	accion, _ := syscall.UTF16PtrFromString("open")
-	direccion, _ := syscall.UTF16PtrFromString(url)
-	const SW_SHOWNORMAL = 1
-	r, _, _ := shellExecuteW.Call(0, uintptr(unsafe.Pointer(accion)), uintptr(unsafe.Pointer(direccion)), 0, 0, SW_SHOWNORMAL)
-	if r <= 32 {
-		return fmt.Errorf("No se pudo abrir el navegador. Abre esta dirección:\n%s", url)
+func restaurarVentana(hwnd uintptr) bool {
+	var titulo [128]uint16
+	getWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&titulo[0])), uintptr(len(titulo)))
+	if syscall.UTF16ToString(titulo[:]) != tituloVentana {
+		return false
 	}
-	return nil
+	if minimizada, _, _ := isIconic.Call(hwnd); minimizada != 0 {
+		showWindowAsync.Call(hwnd, windows.SW_RESTORE)
+	}
+	setForegroundWindow.Call(hwnd)
+	return true
 }
 
 func mostrarErrorEscritorio(err error) {
 	mensaje, _ := syscall.UTF16PtrFromString(err.Error())
-	titulo, _ := syscall.UTF16PtrFromString("Call Counter")
-	const MB_ICONERROR = 0x10
-	messageBoxW.Call(0, uintptr(unsafe.Pointer(mensaje)), uintptr(unsafe.Pointer(titulo)), MB_ICONERROR)
+	titulo, _ := syscall.UTF16PtrFromString(tituloVentana)
+	windows.MessageBox(0, mensaje, titulo, windows.MB_OK|windows.MB_ICONERROR)
 }
