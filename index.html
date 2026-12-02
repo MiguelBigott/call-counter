@@ -1,0 +1,1516 @@
+<!doctype html>
+<html lang="es" class="cargando" data-tema-guardado="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contador de llamadas</title>
+<link rel="icon" type="image/x-icon" sizes="16x16 32x32" href="/favicon.ico?v=conteo-1">
+<script>
+  // Usa primero el tema que el contador guardó en disco, antes de pintar.
+  {
+    const raiz = document.documentElement;
+    let tema = raiz.dataset.temaGuardado;
+    if (!tema) { try { tema = localStorage.getItem("tema"); } catch {} }
+    raiz.dataset.tema = tema === "oscuro" ? "oscuro" : "claro";
+  }
+</script>
+<style>
+  /* ================= tokens ================= */
+  :root {
+    color-scheme: light;
+    --fondo: #ffffff;
+    --fondo-2: #f5f5f7;          /* losas */
+    --superficie: #ffffff;       /* listas y controles sobre la losa */
+    --linea-suave: #e5e5ea;
+    --linea: #d2d2d7;
+    --relleno: #e8e8ed;
+    --relleno-hover: #dedee4;
+    --control-sel: #ffffff;
+    --barra: #d1d1d6;
+    --texto: #1d1d1f;
+    --texto-2: #6e6e73;
+    --azul: #0071e3;
+    --azul-hover: #0077ed;
+    --azul-txt: #0066cc;
+    --azul-btn: #0071e3;          /* fondo de botón: blanco encima pasa AA */
+    --azul-btn-hover: #0066cc;
+    --verde: #248a3d;
+    --verde-btn: #248a3d;
+    --rojo: #d70015;
+    --rojo-btn: #d70015;
+    --velo: rgba(0, 0, 0, .28);
+    --nivel-rojo: #ff3b30;
+    --nivel-amarillo: #f2b705;
+    --nivel-verde: #34c759;
+    --anillo: 0 0 0 .5px color-mix(in srgb, var(--texto) 12%, transparent);
+    --sombra-control: var(--anillo), 0 1px 2px rgba(0, 0, 0, .12);
+    --sombra-menu: var(--anillo), 0 12px 36px rgba(0, 0, 0, .22);
+    --sombra-hoja: var(--anillo), 0 30px 80px rgba(0, 0, 0, .35);
+    --ios: cubic-bezier(.32, .72, 0, 1);
+    --font: "Inter", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  }
+  :root[data-tema="oscuro"] {
+    color-scheme: dark;
+    --fondo: #000000;
+    --fondo-2: #1c1c1e;
+    --superficie: #2c2c2e;
+    --linea-suave: #2c2c2e;
+    --linea: #38383a;
+    --relleno: rgba(118, 118, 128, .24);
+    --relleno-hover: rgba(118, 118, 128, .36);
+    --control-sel: #636366;
+    --barra: #3a3a3c;
+    --texto: #ffffff;
+    --texto-2: rgba(235, 235, 245, .6);
+    --azul: #0a84ff;
+    --azul-hover: #409cff;
+    --azul-txt: #409cff;
+    --verde: #30d158;
+    --rojo: #ff453a;
+    --velo: rgba(0, 0, 0, .55);
+    --nivel-rojo: #ff453a;
+    --nivel-amarillo: #ffd60a;
+    --nivel-verde: #30d158;
+  }
+
+  /* ================= base ================= */
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; background: var(--fondo); }
+  body {
+    margin: 0; background: var(--fondo); color: var(--texto);
+    font: 15px/1.47 var(--font); letter-spacing: -0.009em;
+    -webkit-font-smoothing: antialiased;
+  }
+  .cargando main { visibility: hidden; }
+  ::selection { background: color-mix(in srgb, var(--azul) 26%, transparent); }
+  input { caret-color: var(--azul); }
+  main { max-width: 1140px; margin: 0 auto; padding: 44px 28px 80px; }
+  .pie-app { padding: 0 16px 40px; color: var(--texto-2); text-align: center; font-size: 13px; }
+  button { font-family: inherit; }
+  :focus-visible { outline: 3px solid color-mix(in srgb, var(--azul) 50%, transparent); outline-offset: 2px; border-radius: 8px; }
+  :root[data-foco="puntero"] :focus { outline: none; }
+
+  /* barras de desplazamiento finas, solo al desplazar (sin scrollbar-width: rompe WebView2) */
+  ::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { background-color: transparent; border: 3.5px solid transparent; background-clip: padding-box; border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { border-width: 2.5px; }
+  html.desplazando::-webkit-scrollbar-thumb,
+  .desplazando::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--texto) 34%, transparent); }
+
+  /* ================= cabecera ================= */
+  .cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 32px; }
+  h1 { font-size: 56px; line-height: 1.07; font-weight: 600; letter-spacing: -0.035em; margin: 0; }
+  .fecha { font-size: 19px; color: var(--texto-2); margin: 6px 0 0; letter-spacing: -0.012em; }
+  .tema {
+    flex: none; width: 36px; height: 36px; margin-top: 10px; border: 0; border-radius: 50%;
+    background: var(--relleno); color: var(--texto); display: grid; place-items: center; cursor: pointer;
+  }
+  .tema:hover { background: var(--relleno-hover); }
+  .tema svg { width: 19px; height: 19px; transition: transform .26s var(--ios); }
+  .tema:hover .sol { transform: rotate(45deg); }
+  .tema:hover .luna { transform: rotate(-18deg); }
+  .tema[data-icono="sol"] .luna, .tema[data-icono="luna"] .sol { display: none; }
+
+  /* revelado circular del tema (View Transitions) */
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-old(root) { z-index: 1; }
+  ::view-transition-new(root) { z-index: 2; }
+
+  /* ================= rejilla y losas ================= */
+  .rejilla { display: grid; gap: 16px; margin-bottom: 16px; }
+  .rejilla > * { min-width: 0; }   /* las tablas anchas se deslizan dentro de su losa */
+  .r-arriba { grid-template-columns: 1.45fr .9fr 1.15fr; }
+  .r-kpis { grid-template-columns: repeat(4, 1fr); }
+  .r-abajo { grid-template-columns: 1.3fr 1fr; align-items: start; }
+  .losa { background: var(--fondo-2); border-radius: 18px; padding: 24px; }
+  .losa > h2, .contenido-tarjeta > h2 { font-size: 21px; font-weight: 600; letter-spacing: -0.022em; line-height: 1.2; margin: 0 0 16px; }
+  .bloque { margin-bottom: 16px; }
+  .r-abajo > .losa, .col-meses > .losa { content-visibility: auto; contain-intrinsic-size: auto 520px; }
+  .col-meses { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .exportar { display: flex; flex-wrap: wrap; gap: 10px; }
+  .exportar .btn { flex: 1 1 200px; }
+  /* verde para Excel y rojo para PDF; blanco encima pasa AA en claro y en oscuro */
+  .btn.btn-excel { background: #248a3d; }
+  .btn.btn-excel:hover { background: #1e7434; }
+  .btn.btn-pdf { background: #d70015; }
+  .btn.btn-pdf:hover { background: #b80012; }
+  .btn svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  .afirmacion {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px;
+    font-size: 40px; line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; margin: 48px 0 18px;
+  }
+  .afirmacion:empty { display: none; }
+  .tend-badge {
+    flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
+    background: color-mix(in srgb, currentColor 14%, transparent);
+  }
+  .tend-badge svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .tend-pct { font-size: 17px; font-weight: 500; letter-spacing: -0.015em; color: var(--texto-2); align-self: flex-end; padding-bottom: 6px; }
+  .tend-pct b { font-weight: 600; }
+
+  /* ================= controles ================= */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 32px; padding: 0 16px; border: 0; border-radius: 999px; cursor: pointer;
+    font: 500 15px/1 var(--font); letter-spacing: -0.01em; white-space: nowrap;
+    background: var(--azul-btn); color: #fff;
+  }
+  .btn:hover { background: var(--azul-btn-hover); }
+  .btn.sec { background: var(--relleno); color: var(--texto); }
+  .btn.sec:hover { background: var(--relleno-hover); }
+  .btn.peligro { background: var(--rojo-btn); }
+  .btn.peligro:hover { filter: brightness(1.08); }
+  .btn.texto { background: transparent; color: var(--rojo); padding: 0 6px; }
+  .btn.texto:hover { background: transparent; }   /* solo texto: sin marco, sin fondo, mismo color */
+
+  /* Guardar: círculo con check; gira al guardar, se pone verde al confirmar */
+  .guardar .ico { width: 17px; height: 17px; flex: none; }
+  .guardar svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .guardar .aro { fill: none; stroke: currentColor; stroke-width: 1.6; transform-origin: 50% 50%; }
+  .guardar .chk { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .guardar.guardando .aro { stroke-dasharray: 34 50; animation: girar .7s linear infinite; }
+  .guardar.listo, .guardar.listo:hover, :root[data-tema="oscuro"] .guardar.listo { background: var(--verde-btn) !important; }
+  .guardar.listo .aro { fill: currentColor; }
+  .guardar.listo .chk { stroke: var(--verde-btn); }
+  .guardar { transition: background-color .2s ease; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+
+  .ctl {
+    height: 32px; padding: 0 10px; border: 0; border-radius: 8px;
+    background: var(--superficie); color: var(--texto); box-shadow: var(--sombra-control);
+    font: 500 15px/1 var(--font); letter-spacing: -0.01em; font-variant-numeric: tabular-nums;
+  }
+  :root[data-tema="oscuro"] .ctl { background: #3a3a3c; }
+  .ctl:focus-visible { outline: 3px solid color-mix(in srgb, var(--azul) 50%, transparent); outline-offset: 1px; }
+  input.ctl { -moz-appearance: textfield; }
+  input.ctl::-webkit-inner-spin-button, input.ctl::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  input.ctl::placeholder { color: var(--texto-2); font-weight: 400; }
+  button.ctl { cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+  button.ctl svg { width: 14px; height: 14px; color: var(--texto-2); }
+
+  /* stepper como control segmentado */
+  .stepper { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--relleno); }
+  .stepper button {
+    width: 46px; height: 28px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+    color: var(--texto); display: grid; place-items: center;
+    touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  .stepper svg, .cal-cab svg, .flecha-tend { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .stepper svg { width: 15px; height: 15px; }
+  .cal-cab svg { width: 14px; height: 14px; display: block; margin: auto; }
+  .flecha-tend { width: .8em; height: .8em; vertical-align: -0.05em; margin-right: 2px; stroke-width: 2.2; }
+  .stepper button:hover { background: var(--control-sel); box-shadow: var(--sombra-control); }
+  .stepper button:active { filter: brightness(.9); }
+  .stepper button:disabled { opacity: .35; cursor: default; background: transparent; box-shadow: none; }
+
+  /* ================= hoy ================= */
+  .hoy { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: center; }
+  .anillo { position: relative; width: 168px; height: 168px; }
+  .anillo svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .anillo circle { fill: none; stroke-width: 14; }
+  .anillo .pista { stroke: var(--relleno); }
+  .anillo .avance {
+    stroke: transparent; stroke-linecap: round; stroke-dasharray: 100 100; stroke-dashoffset: 100;
+    transition: stroke-dashoffset .8s var(--ios), stroke .4s ease;
+  }
+  .anillo .avance.rojo { stroke: var(--nivel-rojo); }
+  .anillo .avance.amarillo { stroke: var(--nivel-amarillo); }
+  .anillo .avance.verde { stroke: var(--nivel-verde); }
+  .anillo .centro { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+  .anillo .n { font-size: 54px; font-weight: 600; line-height: 1; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+  .anillo .n.largo { font-size: 38px; }
+  .anillo .u { font-size: 13px; color: var(--texto-2); margin-top: 4px; }
+  .hoy-texto { font-size: 17px; line-height: 1.41; letter-spacing: -0.015em; margin: 0 0 18px; max-width: 34ch; }
+  .hoy-texto span { color: var(--texto-2); }
+  .controles { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; }
+  /* tarjeta del total manual */
+  .manual { display: flex; flex-direction: column; }
+  .losa .ayuda { font-size: 13px; line-height: 1.47; color: var(--texto-2); margin: -10px 0 16px; min-height: 2.94em; }
+  .ctl.total {
+    width: 100%; height: 96px; border-radius: 10px; text-align: center;
+    font: 600 44px/1 var(--font); letter-spacing: -0.04em;
+  }
+  .ctl.total::placeholder { font-weight: 600; color: color-mix(in srgb, var(--texto-2) 55%, transparent); }
+  .manual .guardar { width: 100%; margin-top: 14px; }
+  .msg { min-height: 1.47em; margin: 10px 0 0; font-size: 13px; color: var(--texto-2); }
+  .msg.error { color: var(--rojo); }
+
+  /* ================= formulario ================= */
+  .lista { background: var(--superficie); border-radius: 10px; overflow: hidden; }
+  :root[data-tema="oscuro"] .lista { background: #2c2c2e; }
+  .fila { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; padding: 8px 8px 8px 16px; position: relative; }
+  .fila + .fila::before {
+    content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--linea-suave);
+  }
+  :root[data-tema="oscuro"] .fila + .fila::before { background: var(--linea); }
+  .fila label { font-weight: 500; }
+  .fila .ctl { min-width: 0; }
+  .fila input.ctl { width: 120px; text-align: right; }
+  .acciones { display: flex; gap: 10px; align-items: center; margin-top: 14px; }
+  #borrarDia.oculto { visibility: hidden; }
+
+  /* ================= indicadores ================= */
+  .kpi { display: flex; flex-direction: column; gap: 2px; padding: 20px 22px; }
+  .kpi .l { font-size: 13px; color: var(--texto-2); }
+  .kpi .v { font-size: 34px; font-weight: 600; letter-spacing: -0.035em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .kpi .v small { font-size: 15px; font-weight: 500; color: var(--texto-2); letter-spacing: -0.01em; margin-left: 4px; }
+  .kpi .d { font-size: 13px; color: var(--texto-2); margin-top: auto; padding-top: 8px; }
+  .cambio { font-weight: 600; white-space: nowrap; }
+  .alza { color: var(--verde); } .baja { color: var(--rojo); } .estable, .neutro { color: var(--texto-2); }
+
+  /* ================= gráfico ================= */
+  /* barras juntas y centradas: cada una ocupa un ancho fijo y solo se encoge si no caben */
+  .barras { display: flex; align-items: flex-end; justify-content: center; gap: 12px; height: 200px; }
+  .barra { flex: 0 1 64px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+  .barra .num { font-size: 12px; color: var(--texto-2); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+  .barra .col { width: 100%; max-width: 56px; background: var(--barra); border-radius: 7px; min-height: 4px; }
+  .barra.actual .col { background: var(--azul); }
+  .barra.alza .col { background: var(--verde); }
+  .barra.baja .col { background: var(--rojo); }
+  .barra.alza .num, .barra.baja .num { font-weight: 600; color: inherit; }
+  .graf-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .graf-cab h2 { font-size: 21px; font-weight: 600; letter-spacing: -0.022em; line-height: 1.2; margin: 0; }
+  /* control segmentado */
+  .segmento { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--relleno); flex: none; }
+  .segmento button {
+    height: 26px; padding: 0 14px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+    color: var(--texto); font: 500 13px/1 var(--font); letter-spacing: -0.005em;
+  }
+  .segmento button[aria-pressed="true"] { background: var(--control-sel); box-shadow: var(--sombra-control); }
+  .leyenda { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 0; font-size: 12px; color: var(--texto-2); }
+  .leyenda span { display: inline-flex; align-items: center; gap: 6px; }
+  .leyenda i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .leyenda .l-alza { background: var(--verde); }
+  .leyenda .l-baja { background: var(--rojo); }
+  .leyenda .l-igual { background: var(--barra); }
+  /* Un pie interior estable para las tres tarjetas, incluso sin mensajes. */
+  .tarjeta-superior { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .contenido-tarjeta { flex: 1; min-width: 0; }
+  .manual > .contenido-tarjeta { display: flex; flex-direction: column; }
+  .tarjeta-superior > .pie-tarjeta {
+    flex: none; block-size: 3lh; margin: 0;
+    font-size: 13px; line-height: 1.47;
+    align-content: safe end; overflow-y: auto;
+  }
+  .leyenda .l-rojo { background: var(--nivel-rojo); }
+  .leyenda .l-amarillo { background: var(--nivel-amarillo); }
+  .leyenda .l-verde { background: var(--nivel-verde); }
+  .leyenda .l-completo { background: transparent; box-shadow: inset 0 0 0 2px var(--nivel-verde); border-radius: 50%; }
+  .barra.futuro .col { opacity: .45; }
+  .barra.futuro:not(.alza):not(.baja) .col { background: var(--azul); }
+  .barra.futuro:not(.alza):not(.baja) .num { color: var(--texto-2); }
+  .leyenda .l-futuro { background: color-mix(in srgb, var(--texto-2) 40%, transparent); }
+  .barra.actual .num { color: var(--texto); font-weight: 600; }
+  .etiquetas { display: flex; justify-content: center; gap: 12px; margin-top: 8px; }
+  .etiquetas span { flex: 0 1 64px; text-align: center; white-space: nowrap; font-size: 12px; color: var(--texto-2); min-width: 0; overflow: hidden; }
+
+  /* ================= tablas ================= */
+  .tabla-wrap { overflow-x: auto; margin: 0 -8px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 10px 8px; white-space: nowrap; }
+  th { font-size: 12px; font-weight: 500; color: var(--texto-2); border-bottom: 1px solid var(--linea); }
+  td { border-bottom: 1px solid var(--linea-suave); }
+  :root[data-tema="oscuro"] td { border-bottom-color: var(--linea); }
+  tr:last-child td { border-bottom: 0; }
+  .num { text-align: right; }
+  td.sub { color: var(--texto-2); }
+  tbody tr.actual td:first-child { font-weight: 600; }
+  .acc { text-align: right; }
+  .acc button {
+    font: 500 13px/1 var(--font); border: 0; background: transparent; color: var(--azul-txt);
+    height: 26px; padding: 0 4px; margin-left: 2px; cursor: pointer; border-radius: 999px; white-space: nowrap;
+  }
+  .acc button.borrar { color: var(--rojo); }
+  .acc button:hover { background: transparent; }   /* Editar y Borrar: solo texto, sin marco */
+  .vacio { color: var(--texto-2); padding: 6px 0; margin: 0; }
+  .ver-todo { display: block; margin: 10px auto 0; height: 28px; padding: 0 12px; font: 500 13px var(--font); color: var(--azul-txt); background: none; border: 0; border-radius: 999px; cursor: pointer; }
+  .ver-todo:hover { background: var(--relleno); }
+  .marca-futuro { font-size: 11px; font-weight: 500; color: var(--texto-2); background: var(--relleno); border-radius: 999px; padding: 2px 7px; margin-left: 4px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* ================= calendario (menú flotante) ================= */
+  .calendario {
+    position: fixed; z-index: 130; width: 276px; padding: 12px; border-radius: 12px;
+    background: var(--superficie); box-shadow: var(--sombra-menu);
+    transform-origin: top right; animation: menu-entra .12s ease-out;
+  }
+  :root[data-tema="oscuro"] .calendario { background: #2c2c2e; }
+  .calendario.hacia-arriba { transform-origin: bottom right; animation-name: menu-entra-arriba; }
+  .calendario[hidden] { display: none; }
+  @keyframes menu-entra { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+  @keyframes menu-entra-arriba { from { opacity: 0; transform: translateY(4px) scale(.98); } }
+  .cal-cab { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 8px; }
+  .cal-cab strong { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; }
+  .cal-cab .flechas { display: flex; gap: 2px; }
+  .cal-cab button, .cal-pie button {
+    border: 0; background: transparent; color: var(--azul-txt); cursor: pointer; border-radius: 6px;
+    height: 28px; min-width: 28px; font: 500 15px/1 var(--font);
+  }
+  .cal-cab button:hover, .cal-pie button:hover { background: var(--relleno); }
+  .cal-sem, .cal-dias { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+  .cal-sem span { font-size: 11px; font-weight: 600; color: var(--texto-2); padding: 4px 0; }
+  .cal-dias { grid-template-rows: repeat(6, 36px); }
+  .cal-dias button {
+    position: relative; width: 34px; height: 34px; margin: 1px auto; border: 0; border-radius: 50%;
+    background: transparent; color: var(--texto); cursor: pointer; font: 400 14px/1 var(--font); font-variant-numeric: tabular-nums;
+  }
+  .cal-dias button:hover { background: var(--relleno); }
+  .cal-dias button:disabled { color: var(--texto-2); opacity: .4; cursor: default; background: transparent; }
+  .cal-cab button:disabled { color: var(--texto-2); opacity: .35; cursor: default; background: transparent; }
+  .cal-dias button.hoy-cal { color: var(--azul-txt); font-weight: 600; }
+  .cal-dias button.con::after {
+    content: ""; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px;
+    border-radius: 50%; background: var(--texto-2);
+  }
+  .cal-dias button[aria-pressed="true"] { background: var(--azul); color: #fff; font-weight: 600; }
+  :root[data-tema="oscuro"] .cal-dias button[aria-pressed="true"] { background: var(--azul-btn); }
+  .cal-dias button[aria-pressed="true"]::after { background: #fff; }
+  .cal-dias button:focus-visible { outline-offset: 0; border-radius: 50%; }
+  .cal-pie { display: flex; justify-content: flex-end; margin-top: 6px; border-top: 1px solid var(--linea-suave); padding-top: 6px; }
+  :root[data-tema="oscuro"] .cal-pie { border-top-color: var(--linea); }
+
+  /* ================= hoja de confirmación ================= */
+  .velo {
+    position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px;
+    background: var(--velo);
+    animation: velo-entra .2s ease-out;
+  }
+  .velo[hidden] { display: none; }
+  .hoja {
+    width: min(360px, 100%); padding: 24px 22px 18px; border-radius: 18px; text-align: center;
+    background: var(--fondo-2); box-shadow: var(--sombra-hoja);
+    animation: hoja-entra .26s cubic-bezier(.2, .8, .2, 1);
+  }
+  :root[data-tema="oscuro"] .hoja { background: #2c2c2e; }
+  .hoja h3 { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 6px; }
+  .hoja p { margin: 0 0 20px; color: var(--texto-2); font-size: 13px; }
+  .hoja-acc { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  /* hoja de exportar */
+  .hoja-exp { width: min(540px, 100%); text-align: left; padding: 26px 24px 18px; }
+  .hoja-exp h3 { font-size: 21px; margin-bottom: 4px; }
+  .exp-sub { margin: 0 0 16px !important; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button {
+    height: 30px; padding: 0 14px; border: 0; border-radius: 999px; cursor: pointer;
+    background: var(--relleno); color: var(--texto); font: 500 13px/1 var(--font); letter-spacing: -0.005em;
+  }
+  .chips button:hover { background: var(--relleno-hover); }
+  .chips button[aria-pressed="true"], .chips button[aria-pressed="true"]:hover { background: var(--azul-btn); color: #fff; }
+  .exp-extra { margin-top: 16px; }
+  .exp-extra[hidden] { display: none; }
+  .hoja .exp-label { font-size: 13px; color: var(--texto-2); margin: 0 0 8px; }
+  .hoja-exp .lista { background: var(--superficie); }
+  .exp-resumen { min-height: 2.9em; margin: 16px 0 16px !important; color: var(--texto) !important; font-size: 13px; }
+  .hoja-exp .msg { text-align: center; margin-top: 8px; }
+  .velo.saliendo { animation: velo-sale .18s cubic-bezier(.4, 0, 1, 1) forwards; }
+  .velo.saliendo .hoja { animation: hoja-sale .18s cubic-bezier(.4, 0, 1, 1) forwards; }
+  @keyframes velo-entra { from { opacity: 0; } }
+  @keyframes velo-sale { to { opacity: 0; } }
+  @keyframes hoja-entra { from { opacity: 0; transform: translateY(12px) scale(.985); } }
+  @keyframes hoja-sale { to { opacity: 0; transform: translateY(8px); } }
+
+  /* ================= adaptable ================= */
+  @media (max-width: 1100px) {
+    .r-arriba { grid-template-columns: 1.3fr 1fr; }
+    .r-arriba > #form { grid-column: 1 / -1; }
+  }
+  @media (max-width: 1000px) {
+    .r-kpis { grid-template-columns: repeat(2, 1fr); }
+    .r-abajo { grid-template-columns: 1fr; }
+    .hoy { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 20px; }
+    .hoy-texto { margin-inline: auto; }
+    .controles, .leyenda-anillo { justify-content: center; }
+  }
+  @media (max-width: 720px) {
+    main { padding: 28px 16px 64px; }
+    h1 { font-size: 40px; }
+    .afirmacion { font-size: 28px; margin-top: 36px; }
+    .tend-badge { width: 38px; height: 38px; }
+    .tend-badge svg { width: 19px; height: 19px; }
+    .tend-pct { flex-basis: 100%; padding-bottom: 0; font-size: 15px; }
+    .r-arriba { grid-template-columns: 1fr; }
+    .losa { padding: 20px; }
+    .kpi { padding: 16px 18px; }
+    .kpi .v { font-size: 28px; }
+    .barras, .etiquetas { gap: 6px; }
+  }
+  @media (pointer: coarse) {
+    .btn, .ctl { height: 44px; }
+    .tema { width: 44px; height: 44px; margin-top: 6px; }
+    .acc button, .ver-todo { height: 40px; padding: 0 12px; }
+    .cal-dias { grid-template-rows: repeat(6, 42px); }
+    .cal-dias button { width: 40px; height: 40px; }
+    .cal-cab button, .cal-pie button { height: 40px; min-width: 40px; }
+    .segmento button { height: 36px; }
+    .chips button { height: 40px; }
+    .ctl.total { height: 120px; }   /* = dos filas táctiles de la lista de la derecha */
+    .stepper button { height: 40px; width: 56px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="cabecera">
+    <div>
+      <h1>Contador de llamadas</h1>
+      <p class="fecha" id="fecha"></p>
+    </div>
+    <button class="tema" id="tema" type="button" data-icono="luna" aria-label="Cambiar a modo noche" title="Modo noche">
+      <svg class="luna" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.2 14.6A8.5 8.5 0 0 1 9.4 3.8a.6.6 0 0 0-.8-.7A9.5 9.5 0 1 0 20.9 15.4a.6.6 0 0 0-.7-.8Z"/></svg>
+      <svg class="sol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v2.2M12 20.3v2.2M1.5 12h2.2M20.3 12h2.2M4.6 4.6l1.5 1.5M17.9 17.9l1.5 1.5M4.6 19.4l1.5-1.5M17.9 6.1l1.5-1.5"/></g></svg>
+    </button>
+  </header>
+
+  <!-- contador de hoy + registro de cualquier día al lado -->
+  <div class="rejilla r-arriba">
+    <section class="losa tarjeta-superior col-anillo" aria-label="Llamadas de hoy">
+      <div class="hoy contenido-tarjeta">
+      <div class="anillo">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="pista" cx="60" cy="60" r="50"/>
+          <circle class="avance" id="avance" cx="60" cy="60" r="50" pathLength="100"/>
+        </svg>
+        <div class="centro">
+          <div class="n" id="hoyN" aria-live="polite">0</div>
+          <div class="u">hoy</div>
+        </div>
+      </div>
+      <div>
+        <p class="hoy-texto" id="hoyTexto"></p>
+        <div class="controles">
+          <div class="stepper" role="group" aria-label="Ajustar llamadas de hoy">
+            <button id="menos" type="button" aria-label="Quitar una llamada"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg></button>
+            <button id="mas" type="button" aria-label="Sumar una llamada"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg></button>
+          </div>
+        </div>
+      </div>
+      </div>
+    <p class="leyenda leyenda-anillo pie-tarjeta" aria-label="Colores del anillo">
+        <span><i class="l-rojo"></i>1 a 69</span>
+        <span><i class="l-amarillo"></i>70 a 99</span>
+        <span><i class="l-verde"></i>100 o más</span>
+        <span><i class="l-completo"></i>Anillo completo en 200</span>
+      </p>
+    </section>
+
+    <!-- total de hoy escrito a mano, en su propia tarjeta -->
+    <form class="losa manual tarjeta-superior" id="manual" novalidate aria-labelledby="tituloManual">
+      <div class="contenido-tarjeta">
+      <h2 id="tituloManual">Total de hoy</h2>
+      <p class="ayuda" id="ayudaManual">Escribe el total de hoy. Reemplaza el número guardado.</p>
+      <input class="ctl total" id="manualN" type="number" min="0" max="100000" step="1" inputmode="numeric"
+             placeholder="0" aria-labelledby="tituloManual" aria-describedby="ayudaManual">
+      <button class="btn guardar" type="submit" id="guardarHoy">
+        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><circle class="aro" cx="10" cy="10" r="8"/><path class="chk" d="M6.2 10.3l2.5 2.5 5.1-5.4"/></svg></span>Guardar
+      </button>
+      </div>
+      <p class="msg pie-tarjeta" id="msgHoy" role="status"></p>
+    </form>
+
+    <form class="losa tarjeta-superior" id="form" novalidate aria-labelledby="tituloForm">
+      <div class="contenido-tarjeta">
+      <h2 id="tituloForm">Registrar un día</h2>
+      <p class="ayuda" id="ayudaForm">Elige cualquier día y escribe su total. Reemplaza el que tenía.</p>
+      <div class="lista">
+        <div class="fila">
+          <label id="fechaLbl" for="fechaBtn">Fecha</label>
+          <input type="hidden" id="fechaIn">
+          <button class="ctl" type="button" id="fechaBtn" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="fechaLbl fechaTxt">
+            <span id="fechaTxt"></span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 3l3.5 3.5M4.5 9.5 8 13l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <div class="fila">
+          <label for="cant">Llamadas</label>
+          <input class="ctl" type="number" id="cant" min="0" max="100000" step="1" inputmode="numeric" placeholder="0">
+        </div>
+      </div>
+      <div class="acciones">
+        <button class="btn guardar" type="submit" id="guardar">
+          <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><circle class="aro" cx="10" cy="10" r="8"/><path class="chk" d="M6.2 10.3l2.5 2.5 5.1-5.4"/></svg></span>Guardar
+        </button>
+        <button class="btn texto oculto" type="button" id="borrarDia">Borrar este día</button>
+      </div>
+      </div>
+      <p class="msg pie-tarjeta" id="msg" role="status"></p>
+    </form>
+  </div>
+
+  <h2 class="afirmacion" id="afirmacion"></h2>
+  <div class="rejilla r-kpis" id="kpis"></div>
+
+  <section class="losa bloque">
+    <div class="graf-cab">
+      <h2 id="tituloGrafico">Contador de llamadas</h2>
+      <div class="segmento" role="group" aria-label="Ver el gráfico por">
+        <button type="button" data-vista="dias" aria-pressed="true">Días</button>
+        <button type="button" data-vista="meses" aria-pressed="false">Meses</button>
+      </div>
+    </div>
+    <div id="grafico"></div>
+  </section>
+
+  <div class="rejilla r-abajo">
+    <div class="col-meses">
+      <section class="losa">
+        <h2>Meses</h2>
+        <div id="meses"></div>
+      </section>
+      <div class="exportar">
+        <button class="btn btn-excel" type="button" id="btnExcel" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3.5" width="14" height="13" rx="2.5"/><path d="M3 8h14M3 12.3h14M8.5 8v8.5"/></svg>Generar reporte en Excel</button>
+        <button class="btn btn-pdf" type="button" id="btnPdf" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 2.8h6l3.5 3.6v10.1a.7.7 0 0 1-.7.7H5.5a.7.7 0 0 1-.7-.7V3.5a.7.7 0 0 1 .7-.7Z"/><path d="M11.3 2.9v3.7h3.6M7.5 10.5h5M7.5 13.5h5"/></svg>Generar reporte en PDF</button>
+      </div>
+    </div>
+    <section class="losa">
+      <h2>Días registrados</h2>
+      <div id="historial"></div>
+    </section>
+  </div>
+</main>
+<footer class="pie-app">Call Counter · Creado por Miguel Bigott · Versión 1.0.0</footer>
+
+<!-- calendario flotante -->
+<div class="calendario" id="calendario" role="dialog" aria-label="Elegir fecha" hidden>
+  <div class="cal-cab">
+    <strong id="calMes"></strong>
+    <div class="flechas">
+      <button type="button" id="calPrev" aria-label="Mes anterior"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+      <button type="button" id="calSig" aria-label="Mes siguiente"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
+    </div>
+  </div>
+  <div class="cal-sem" aria-hidden="true"><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
+  <div class="cal-dias" id="calDias" role="group" aria-label="Días del mes"></div>
+  <div class="cal-pie"><button type="button" id="calHoy">Hoy</button></div>
+</div>
+
+<!-- hoja para exportar a Excel o generar el reporte PDF -->
+<div class="velo" id="veloExp" hidden>
+  <div class="hoja hoja-exp" role="dialog" aria-modal="true" aria-labelledby="expTitulo" aria-describedby="expResumen">
+    <h3 id="expTitulo">Generar reporte en Excel</h3>
+    <p class="exp-sub">Elige qué periodo quieres.</p>
+    <div class="chips" id="expPeriodos" role="group" aria-label="Periodo">
+      <button type="button" data-p="hoy">Hoy</button>
+      <button type="button" data-p="semana">Esta semana</button>
+      <button type="button" data-p="mes">Este mes</button>
+      <button type="button" data-p="anterior">Comparar con el mes anterior</button>
+      <button type="button" data-p="otro">Comparar con otro mes</button>
+      <button type="button" data-p="rango">Elegir fechas</button>
+    </div>
+    <div class="exp-extra" id="expOtro" hidden>
+      <p class="exp-label" id="expOtroLbl">Comparar este mes con</p>
+      <div class="chips" id="expMeses" role="group" aria-labelledby="expOtroLbl"></div>
+    </div>
+    <div class="exp-extra lista" id="expRango" hidden>
+      <div class="fila">
+        <label id="expDesdeLbl" for="expDesdeBtn">Desde</label>
+        <input type="hidden" id="expDesde">
+        <button class="ctl" type="button" id="expDesdeBtn" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="expDesdeLbl expDesdeTxt"><span id="expDesdeTxt"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 3l3.5 3.5M4.5 9.5 8 13l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+      <div class="fila">
+        <label id="expHastaLbl" for="expHastaBtn">Hasta</label>
+        <input type="hidden" id="expHasta">
+        <button class="ctl" type="button" id="expHastaBtn" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="expHastaLbl expHastaTxt"><span id="expHastaTxt"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 3l3.5 3.5M4.5 9.5 8 13l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+    </div>
+    <p class="exp-resumen" id="expResumen"></p>
+    <div class="hoja-acc">
+      <button class="btn sec" type="button" id="expCancelar">Cancelar</button>
+      <button class="btn" type="button" id="expDescargar">Descargar Excel</button>
+    </div>
+    <p class="msg" id="expMsg" role="status"></p>
+  </div>
+</div>
+
+<!-- hoja de confirmación -->
+<div class="velo" id="velo" hidden>
+  <div class="hoja" role="alertdialog" aria-modal="true" aria-labelledby="hojaTitulo" aria-describedby="hojaTexto">
+    <h3 id="hojaTitulo">¿Borrar este día?</h3>
+    <p id="hojaTexto"></p>
+    <div class="hoja-acc">
+      <button class="btn sec" type="button" id="hojaCancelar">Cancelar</button>
+      <button class="btn peligro" type="button" id="hojaBorrar">Borrar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const reducir = matchMedia("(prefers-reduced-motion: reduce)");
+let datos = null;
+let verTodo = false;
+
+// Los campos de texto pueden mostrar :focus-visible incluso al hacer clic.
+document.addEventListener("pointerdown", () => {
+  document.documentElement.dataset.foco = "puntero";
+}, { capture: true, passive: true });
+document.addEventListener("keydown", e => {
+  if (e.key === "Tab") delete document.documentElement.dataset.foco;
+}, { capture: true });
+
+/* ---------- fechas y números ---------- */
+const p2 = n => String(n).padStart(2, "0");
+const aTexto = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+const hoyLocal = () => aTexto(new Date());
+const aFecha = f => { const [y, m, d] = f.split("-").map(Number); return new Date(y, m - 1, d || 1); };
+const may = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+const fLarga = new Intl.DateTimeFormat("es", { weekday: "long", day: "numeric", month: "long" });
+const fCorta = new Intl.DateTimeFormat("es", { weekday: "short", day: "numeric", month: "short" });
+const fCampo = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric" });
+const fDiaMes = new Intl.DateTimeFormat("es", { day: "numeric", month: "short" });
+const fMes = new Intl.DateTimeFormat("es", { month: "long", year: "numeric" });
+const fMesSolo = new Intl.DateTimeFormat("es", { month: "long" });
+const fMesCorto = new Intl.DateTimeFormat("es", { month: "short" });
+const fCompleta = new Intl.DateTimeFormat("es", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const nf = new Intl.NumberFormat("es", { maximumFractionDigits: 1 });
+const pf = new Intl.NumberFormat("es", { style: "percent", maximumFractionDigits: 0 });
+
+const num = x => x == null ? "—" : nf.format(x);
+const sinPunto = s => s.replace(/\./g, "");
+const nombreMes = m => may(fMes.format(aFecha(m)));
+const diaCorto = f => may(sinPunto(fCorta.format(aFecha(f))));
+const plural = (n, a, b) => `${nf.format(n)} ${n === 1 ? a : b}`;
+
+const FLECHA_ARRIBA = `<svg class="flecha-tend" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 10V2M2.5 5.5 6 2l3.5 3.5"/></svg><span class="sr">sube </span>`;
+const FLECHA_ABAJO = `<svg class="flecha-tend" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v8M2.5 6.5 6 10l3.5-3.5"/></svg><span class="sr">baja </span>`;
+const FLECHA_GRANDE = {
+  alza: `<svg viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg>`,
+  baja: `<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 9v8H9"/></svg>`,
+  estable: `<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`,
+};
+function cambio(pct, tend) {
+  if (tend === "estable") return `<span class="cambio estable">Estable</span>`;
+  if (tend !== "alza" && tend !== "baja") return "";
+  const txt = pct == null ? "desde 0" : pf.format(Math.abs(pct) / 100);
+  return `<span class="cambio ${tend}">${tend === "alza" ? FLECHA_ARRIBA : FLECHA_ABAJO}${txt}</span>`;
+}
+
+/* solo toca el DOM si el contenido cambió: menos trabajo en cada clic */
+const ultimoHTML = new Map();
+function poner(id, html) {
+  if (ultimoHTML.get(id) === html) return;
+  ultimoHTML.set(id, html);
+  $(id).innerHTML = html;
+}
+
+/* ---------- servidor ---------- */
+// cada pestaña se identifica, y dice qué versión de la página es (el servidor avisa si es vieja)
+const VERSION_PAGINA = "4";
+const PESTANA = Math.random().toString(36).slice(2, 7);
+async function api(method, url, body) {
+  const headers = { "X-Version": VERSION_PAGINA, "X-Pestana": PESTANA };
+  if (body) headers["Content-Type"] = "application/json";
+  const r = await fetch(url, {
+    method, headers, cache: "no-store",
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "El servidor no respondió. Revisa que contador.exe siga abierto.");
+  datos = j; pintar();
+}
+
+const valorDe = f => datos?.registros.find(x => x.fecha === f)?.llamadas;
+
+// cada día comparado con el día registrado anterior (mismo umbral de ±5 % que el servidor)
+let diarios = new Map();
+const hastaHoy = () => datos.registros.filter(x => x.fecha <= hoyLocal());
+function calcularDiarios() {
+  const asc = [...datos.registros].reverse();   // todos los días, también los futuros: cada uno contra el anterior
+  diarios = new Map();
+  asc.forEach((x, i) => {
+    if (i === 0) return diarios.set(x.fecha, { tend: "inicio", pct: null, ant: null });
+    const a = asc[i - 1].llamadas, b = x.llamadas;
+    const pct = a === 0 ? (b === 0 ? 0 : null) : Math.round((b - a) / a * 1000) / 10;
+    const tend = pct == null ? "alza" : pct > 5 ? "alza" : pct < -5 ? "baja" : "estable";
+    diarios.set(x.fecha, { tend, pct, ant: asc[i - 1] });
+  });
+}
+const diaMes = f => sinPunto(fDiaMes.format(aFecha(f)));
+
+function pintar() {
+  const hoy = hoyLocal();
+  calcularDiarios();
+  pintarHoy(hoy);
+  pintarIndicadores(hoy);
+  pintarGrafico(hoy);
+  pintarMeses(hoy);
+  pintarHistorial();
+  sincronizarForm();
+  document.documentElement.classList.remove("cargando");
+}
+
+/* ---------- hoy ---------- */
+function pintarHoy(hoy) {
+  const n = valorDe(hoy) ?? 0;
+  $("fecha").textContent = may(fLarga.format(aFecha(hoy)));
+  if (!rep.dir) ponerHoy(n);
+
+  // el texto compara hoy contra el promedio de los días anteriores (el anillo va hacia 200)
+  const hayHoy = valorDe(hoy) != null;
+  const diasPrev = datos.dias - (hayHoy ? 1 : 0);
+  const prom = diasPrev > 0 ? Math.round((datos.total - (hayHoy ? n : 0)) / diasPrev * 10) / 10 : 0;
+
+  let t;
+  if (!prom) t = n ? "Buen comienzo. Desde mañana verás cómo vas frente a tu promedio." : "Toca + en cada llamada o escribe el total del día.";
+  else if (n < prom) { const f = Math.ceil(prom - n); t = `Tu promedio es de ${plural(prom, "llamada", "llamadas")} al día. <span>Te ${f === 1 ? "falta" : "faltan"} ${plural(f, "llamada", "llamadas")} para alcanzarlo.</span>`; }
+  else if (n === prom) t = `Hoy igualaste tu promedio de ${plural(prom, "llamada", "llamadas")} al día.`;
+  else t = `Superaste tu promedio de ${plural(prom, "llamada", "llamadas")} al día. <span>Vas ${plural(Math.round((n - prom) * 10) / 10, "llamada", "llamadas")} por encima.</span>`;
+  poner("hoyTexto", t);
+}
+
+// anillo: se completa en 200 llamadas; rojo de 1 a 69, amarillo de 70 a 99, verde desde 100
+const ANILLO_COMPLETO = 200;
+function ponerAnillo(n) {
+  const a = $("avance");
+  const ratio = Math.min(n / ANILLO_COMPLETO, 1);
+  a.style.setProperty("stroke-dashoffset", String(100 - ratio * 100));
+  const nivel = n <= 0 ? "" : n < 70 ? "rojo" : n < 100 ? "amarillo" : "verde";
+  if (a.dataset.nivel !== nivel) {
+    a.classList.remove("rojo", "amarillo", "verde");
+    if (nivel) a.classList.add(nivel);
+    a.dataset.nivel = nivel;
+  }
+}
+
+function ponerHoy(n) {
+  const el = $("hoyN");
+  el.textContent = n;
+  el.classList.toggle("largo", String(n).length > 3);
+  ponerAnillo(n);
+  $("menos").disabled = n === 0;
+}
+
+/* ---------- indicadores ---------- */
+function pintarIndicadores(hoy) {
+  const mesAct = hoy.slice(0, 7);
+  const m = datos.meses.find(x => x.mes === mesAct);
+  const idx = datos.meses.indexOf(m);
+  const ant = idx > 0 ? datos.meses[idx - 1] : null;
+  const s = datos.semana;
+
+  // frase de tendencia: contra el mes anterior; si no hay, la semana previa; si no, el día anterior
+  let tend = null, pct = null, ref = "";
+  const ultimo = hastaHoy()[0], dUlt = ultimo && diarios.get(ultimo.fecha);
+  if (m && ant) { tend = m.tendencia; pct = m.cambioPct; ref = `en ${fMesSolo.format(aFecha(ant.mes))}`; }
+  else if (s.tendencia !== "sin datos") { tend = s.tendencia; pct = s.cambioPct; ref = "la semana previa"; }
+  else if (dUlt && dUlt.ant) { tend = dUlt.tend; pct = dUlt.pct; ref = `el ${diaMes(dUlt.ant.fecha)}`; }
+  const frase = { alza: "Vas en alza.", baja: "Vas a la baja.", estable: "Te mantienes estable." }[tend];
+  if (!frase) poner("afirmacion", "");
+  else {
+    let detalle;
+    if (tend === "estable") detalle = `<b class="estable">Casi igual</b> que ${ref}`;
+    else if (pct == null) detalle = `<b class="${tend}">Subiste desde 0</b> frente a ${ref.replace(/^en /, "")}`;
+    else detalle = `<b class="${tend}">${pf.format(Math.abs(pct) / 100)} ${tend === "alza" ? "más" : "menos"}</b> que ${ref}`;
+    poner("afirmacion", `<span class="tend-badge ${tend}" aria-hidden="true">${FLECHA_GRANDE[tend]}</span>
+      <span>${frase}</span>
+      <span class="tend-pct">${detalle}</span>`);
+  }
+
+  const kpi = (l, v, unidad, d) => `<div class="losa kpi"><span class="l">${l}</span>
+    <span class="v">${v}${unidad ? `<small>${unidad}</small>` : ""}</span><span class="d">${d}</span></div>`;
+
+  poner("kpis", [
+    kpi(`Total de ${fMesSolo.format(aFecha(mesAct))}`, num(m?.total ?? 0), "",
+        m ? `En ${plural(m.dias, "día registrado", "días registrados")}` : "Sin registros este mes"),
+    kpi("Promedio este mes", num(m?.promedio), m ? "al día" : "",
+        m && ant ? `${cambio(m.cambioPct, m.tendencia)} frente a ${fMesSolo.format(aFecha(ant.mes))}` : "Sin mes anterior para comparar"),
+    kpi("Últimos 7 días", num(s.ultimos7), s.ultimos7 != null ? "al día" : "",
+        s.previos7 != null ? `${cambio(s.cambioPct, s.tendencia)} frente a la semana previa` : "Falta la semana previa"),
+    kpi("Desde el inicio", num(datos.dias ? datos.promedio : null), datos.dias ? "al día" : "",
+        `${plural(datos.total, "llamada", "llamadas")} en ${plural(datos.dias, "día", "días")}`),
+  ].join(""));
+}
+
+/* ---------- gráfico ---------- */
+let vistaGrafico = (() => { try { return localStorage.getItem("grafico") === "meses" ? "meses" : "dias"; } catch { return "dias"; } })();
+
+function pintarGrafico(hoy) {
+  document.querySelectorAll(".segmento [data-vista]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.vista === vistaGrafico)));
+  $("tituloGrafico").textContent = vistaGrafico === "dias" ? "Contador de llamadas" : "Promedio de llamadas al día, por mes";
+  if (!datos.registros.length) return poner("grafico", `<p class="vacio">El gráfico aparece cuando registras tu primer día.</p>`);
+  return vistaGrafico === "dias" ? graficoDias(hoy) : graficoMeses(hoy);
+}
+
+function descDia(c) {
+  if (c.tend === "inicio") return "primer día registrado";
+  if (c.tend === "estable") return `casi igual que el ${diaMes(c.ant.fecha)}`;
+  const cuanto = c.pct == null ? "subió desde 0" : `${pf.format(Math.abs(c.pct) / 100)} ${c.tend === "alza" ? "más" : "menos"}`;
+  return `${cuanto} que el ${diaMes(c.ant.fecha)}`;
+}
+
+function graficoDias(hoy) {
+  // últimos 14 días hasta hoy y, a continuación, los días futuros ya guardados (hasta 7), en orden de fecha
+  const pasados = hastaHoy().slice(0, 14).reverse();
+  const futuros = datos.registros.filter(x => x.fecha > hoy).reverse().slice(0, 7);
+  const ult = [...pasados, ...futuros];
+  const max = Math.max(...ult.map(x => x.llamadas), 1);
+  const barras = ult.map(x => {
+    const c = diarios.get(x.fecha);
+    const futuro = x.fecha > hoy;   // se compara igual, pero se pinta más claro y no cuenta en los totales
+    const cls = (c.tend === "alza" || c.tend === "baja" ? ` ${c.tend}` : "") + (futuro ? " futuro" : "");
+    const flecha = c.tend === "alza" ? FLECHA_ARRIBA : c.tend === "baja" ? FLECHA_ABAJO : "";
+    return `<div class="barra${cls}" title="${diaCorto(x.fecha)}: ${plural(x.llamadas, "llamada", "llamadas")}, ${descDia(c)}${futuro ? " (día futuro)" : ""}">
+      <span class="num">${flecha}${x.llamadas}</span><span class="col" style="height:${Math.max(x.llamadas / max * 100, 2).toFixed(2)}%"></span></div>`;
+  }).join("");
+  const etiquetas = ult.map(x => `<span>${x.fecha === hoy ? "Hoy" : diaMes(x.fecha)}</span>`).join("");
+  const leyenda = ult.length > 1 ? `<p class="leyenda"><span><i class="l-alza"></i>Subió frente al día anterior</span><span><i class="l-baja"></i>Bajó</span><span><i class="l-igual"></i>Casi igual, o primer día</span>${futuros.length ? `<span><i class="l-futuro"></i>Tono claro: día futuro</span>` : ""}</p>` : "";
+  poner("grafico", `<div role="img" aria-label="Llamadas de los últimos ${ult.length} días registrados">
+    <div class="barras">${barras}</div><div class="etiquetas">${etiquetas}</div></div>${leyenda}`);
+}
+
+function graficoMeses(hoy) {
+  const ult = datos.meses.slice(-12);
+  const mesAct = hoy.slice(0, 7);
+  const max = Math.max(...ult.map(x => x.promedio), 1);
+  const barras = ult.map(x => `<div class="barra${x.mes === mesAct ? " actual" : ""}" title="${nombreMes(x.mes)}: ${num(x.promedio)} al día">
+      <span class="num">${num(x.promedio)}</span><span class="col" style="height:${Math.max(x.promedio / max * 100, 2).toFixed(2)}%"></span></div>`).join("");
+  const etiquetas = ult.map(x => `<span>${may(sinPunto(fMesCorto.format(aFecha(x.mes))))}</span>`).join("");
+  poner("grafico", `<div role="img" aria-label="Promedio de llamadas al día en los últimos ${ult.length} meses">
+    <div class="barras">${barras}</div><div class="etiquetas">${etiquetas}</div></div>`);
+}
+
+/* ---------- tabla de meses ---------- */
+function pintarMeses(hoy) {
+  if (!datos.meses.length) return poner("meses", `<p class="vacio">Tus meses aparecen aquí cuando registras el primer día.</p>`);
+  const mesAct = hoy.slice(0, 7);
+  const filas = [...datos.meses].reverse().map(x => `<tr${x.mes === mesAct ? ' class="actual"' : ""}>
+      <td>${nombreMes(x.mes)}</td>
+      <td class="num">${num(x.total)}</td>
+      <td class="num">${x.dias}</td>
+      <td class="num">${num(x.promedio)}</td>
+      <td class="sub">${sinPunto(fDiaMes.format(aFecha(x.mejorDia)))} (${x.mejorValor})</td>
+      <td class="num">${x.tendencia === "inicio" ? `<span class="cambio neutro">Primer mes</span>` : cambio(x.cambioPct, x.tendencia)}</td>
+    </tr>`).join("");
+  poner("meses", `<div class="tabla-wrap"><table>
+    <thead><tr><th>Mes</th><th class="num">Total</th><th class="num">Días</th><th class="num">Prom. al día</th><th>Mejor día</th><th class="num">Frente al anterior</th></tr></thead>
+    <tbody>${filas}</tbody></table></div>`);
+}
+
+/* ---------- tabla de días ---------- */
+const celdaDia = c => c.tend === "inicio" ? `<span class="cambio neutro">Primer día</span>` : cambio(c.pct, c.tend);
+function pintarHistorial() {
+  const r = datos.registros;
+  if (!r.length) return poner("historial", `<p class="vacio">Aún no hay días guardados. Empieza con el botón + de arriba.</p>`);
+  const vis = verTodo ? r : r.slice(0, 10);
+  poner("historial", `<div class="tabla-wrap"><table>
+    <thead><tr><th>Fecha</th><th class="num">Llamadas</th><th class="num">Cambio</th><th class="acc"><span class="sr">Acciones</span></th></tr></thead>
+    <tbody>${vis.map(x => `<tr>
+      <td>${diaCorto(x.fecha)}${x.fecha > hoyLocal() ? ` <span class="marca-futuro">futuro</span>` : ""}</td>
+      <td class="num">${x.llamadas}</td>
+      <td class="num">${celdaDia(diarios.get(x.fecha))}</td>
+      <td class="acc"><button type="button" data-ed="${x.fecha}">Editar</button><button type="button" class="borrar" data-del="${x.fecha}">Borrar</button></td>
+    </tr>`).join("")}</tbody></table></div>
+    ${r.length > 10 ? `<button class="ver-todo" id="verTodo" type="button">${verTodo ? "Mostrar menos" : `Mostrar los ${r.length} días`}</button>` : ""}`);
+}
+
+/* ---------- formulario ---------- */
+function sincronizarForm() {
+  const f = $("fechaIn").value;
+  $("fechaTxt").textContent = sinPunto(fCampo.format(aFecha(f)));
+  $("borrarDia").classList.toggle("oculto", valorDe(f) == null);   // visibility: nada salta
+}
+
+function avisar(id, t, err) { const e = $(id); e.textContent = t; e.className = "msg" + (err ? " error" : ""); }
+
+// los guardados van en fila, para que un clic rápido no pise a otro
+let cola = Promise.resolve(true);
+function fijar(fecha, n, idAviso) {
+  cola = cola.then(async () => {
+    try { await api("POST", "/api/registro", { fecha, llamadas: n }); return true; }
+    catch (e) { avisar(idAviso || "msg", e.message, true); return false; }
+  });
+  return cola;
+}
+
+// botón Guardar: gira mientras guarda, confirma en verde y vuelve al azul
+async function conBoton(btn, tarea) {
+  if (btn.classList.contains("guardando")) return;
+  clearTimeout(btn._t);
+  btn.classList.remove("listo");
+  btn.classList.add("guardando");
+  btn.setAttribute("aria-busy", "true");
+  const ok = await tarea();
+  btn.classList.remove("guardando");
+  btn.removeAttribute("aria-busy");
+  if (ok) { btn.classList.add("listo"); btn._t = setTimeout(() => btn.classList.remove("listo"), 1400); }
+}
+
+function leerNumero(raw, idAviso) {
+  raw = raw.trim();
+  const n = Number(raw);
+  if (raw === "" || !Number.isInteger(n) || n < 0) { avisar(idAviso, "Escribe un número entero de 0 o más.", true); return null; }
+  if (n > 100000) { avisar(idAviso, "El máximo es 100.000 llamadas por día.", true); return null; }
+  return n;
+}
+
+// + y − parten del número que ves, así los clics rápidos se suman bien
+// el número se muestra al instante, pero la suma la hace el servidor sobre el valor guardado:
+// otra pestaña abierta con datos viejos ya no puede pisar el total
+const hoyVisible = () => Number($("hoyN").textContent) || 0;
+let accionesPendientes = 0;
+function sumarHoy(delta) {
+  vigilarDia();                                   // si cambió el día, parte desde el día nuevo
+  const fecha = hoyLocal();
+  const visto = hoyVisible();                     // el anillo sigue lo que escribiste en Total de hoy
+  const v = visto + delta;
+  if (v < 0) return;
+  // con un número escrito y sin guardar, + y − siguen desde ese número y lo guardan;
+  // si no, el servidor suma sobre lo guardado (así otra pestaña no lo pisa)
+  const desdeEscrito = visto !== (valorDe(fecha) ?? 0);
+  accionesPendientes++;
+  ponerHoy(v);
+  $("manualN").value = "";
+  cola = cola.then(async () => {
+    try {
+      if (desdeEscrito) await api("POST", "/api/registro", { fecha, llamadas: v });
+      else await api("POST", "/api/sumar", { fecha, delta });
+      return true;
+    } catch (e) { avisar("msgHoy", e.message, true); return false; }
+    finally { accionesPendientes--; }
+  });
+}
+// mantener presionado: un paso al instante; a los 0,38 s empieza a repetir y acelera hasta ~25 por segundo.
+// Mientras dura solo cambia lo que ves; al soltar se guarda todo de una vez (una sola petición).
+const rep = { dir: 0, timer: 0, delta: 0, pasos: 0, fecha: null, desdeEscrito: false };
+function pasoLocal(dir) {
+  const v = hoyVisible() + dir;
+  if (v < 0 || v > 100000) return false;
+  ponerHoy(v);
+  rep.delta += dir;
+  return true;
+}
+function empezarMantener(dir) {
+  if (rep.dir) return;
+  vigilarDia();
+  rep.dir = dir; rep.delta = 0; rep.pasos = 0;
+  rep.fecha = hoyLocal();
+  rep.desdeEscrito = hoyVisible() !== (valorDe(rep.fecha) ?? 0);   // seguía un número escrito en Total de hoy
+  $("manualN").value = "";
+  accionesPendientes++;
+  if (!pasoLocal(dir)) return soltarMantener();
+  const tick = () => {
+    rep.pasos++;
+    if (!pasoLocal(dir)) return soltarMantener();
+    rep.timer = setTimeout(tick, Math.max(40, 120 - rep.pasos * 8));
+  };
+  rep.timer = setTimeout(tick, 380);
+}
+function soltarMantener() {
+  if (!rep.dir) return;
+  clearTimeout(rep.timer);
+  const { delta, fecha, desdeEscrito } = rep, final = hoyVisible();
+  rep.dir = 0;
+  if (!delta) { accionesPendientes--; return; }
+  cola = cola.then(async () => {
+    try {
+      if (desdeEscrito) await api("POST", "/api/registro", { fecha, llamadas: final });
+      else await api("POST", "/api/sumar", { fecha, delta });   // el servidor suma sobre lo guardado
+      return true;
+    } catch (e) { avisar("msgHoy", e.message, true); return false; }
+    finally { accionesPendientes--; }
+  });
+}
+for (const [id, dir] of [["mas", 1], ["menos", -1]]) {
+  const b = $(id);
+  b.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    try { b.setPointerCapture(e.pointerId); } catch {}   // así soltar fuera del botón también detiene
+    empezarMantener(dir);
+  });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, soltarMantener);
+  b.addEventListener("contextmenu", e => e.preventDefault());   // en táctil, mantener no abre el menú
+  // con teclado (Enter o Espacio) sigue siendo de a uno; el clic del mouse ya lo manejó pointerdown
+  b.addEventListener("click", e => { if (e.detail === 0) sumarHoy(dir); });
+}
+addEventListener("blur", soltarMantener);
+
+// al volver a la pestaña o a la ventana, y cada 30 s mientras se ve, trae los datos al día
+let refrescando = false;
+async function refrescar() {
+  if (refrescando || document.hidden || resolverHoja) return;
+  refrescando = true;
+  try { await cola; await api("GET", "/api/resumen"); } catch {} finally { refrescando = false; }
+}
+// cambio de día: el anillo y Total de hoy pasan al día nuevo (en 0 si aún no tiene registro)
+let diaActual = hoyLocal();
+function vigilarDia() {
+  const hoy = hoyLocal();
+  if (hoy === diaActual) return false;
+  const anterior = diaActual;
+  diaActual = hoy;
+  if ($("fechaIn").value === anterior) $("fechaIn").value = hoy;   // el formulario estaba en "hoy": sigue a hoy
+  if (document.activeElement === $("manualN")) $("manualN").blur();
+  $("manualN").value = "";
+  avisar("msgHoy", "");
+  if (datos) pintar();     // muestra el día nuevo al instante
+  refrescar();             // y confirma con el servidor
+  return true;
+}
+function programarMedianoche() {
+  const a = new Date();
+  const m = new Date(a.getFullYear(), a.getMonth(), a.getDate() + 1, 0, 0, 1);
+  setTimeout(() => { vigilarDia(); programarMedianoche(); }, m - a);
+}
+programarMedianoche();
+const alVolver = () => { if (!vigilarDia()) refrescar(); };
+document.addEventListener("visibilitychange", alVolver);
+addEventListener("focus", alVolver);
+setInterval(alVolver, 30000);
+
+document.querySelector(".segmento").addEventListener("click", e => {
+  const b = e.target.closest?.("[data-vista]");
+  if (!b || b.dataset.vista === vistaGrafico) return;
+  vistaGrafico = b.dataset.vista;
+  try { localStorage.setItem("grafico", vistaGrafico); } catch {}
+  pintarGrafico(hoyLocal());
+});
+
+$("manualN").addEventListener("focus", () => $("manualN").select());   // escribir reemplaza el número
+let enviandoManual = false;
+$("manualN").addEventListener("input", () => {
+  const raw = $("manualN").value.trim(), n = Number(raw);
+  if (raw === "") return ponerHoy(valorDe(hoyLocal()) ?? 0);
+  if (Number.isInteger(n) && n >= 0) ponerHoy(Math.min(n, 100000));   // vista previa en vivo
+});
+$("manualN").addEventListener("blur", () => {
+  // si saliste sin guardar, el anillo vuelve al valor guardado (con margen para el clic en Guardar)
+  setTimeout(() => {
+    if (enviandoManual || accionesPendientes || document.activeElement === $("manualN")) return;
+    ponerHoy(valorDe(hoyLocal()) ?? 0);
+  }, 250);
+});
+$("manual").onsubmit = e => {
+  e.preventDefault();
+  const n = leerNumero($("manualN").value, "msgHoy");
+  if (n == null) return;
+  const antes = valorDe(hoyLocal());
+  ponerHoy(n);
+  conBoton($("guardarHoy"), async () => {
+    enviandoManual = true;
+    const ok = await fijar(hoyLocal(), n, "msgHoy");
+    enviandoManual = false;
+    if (ok) { avisar("msgHoy", textoGuardado("Hoy", n, antes)); $("manualN").value = ""; }
+    return ok;
+  });
+};
+
+// el aviso dice si el total era nuevo o qué número reemplazó
+function textoGuardado(dia, n, antes) {
+  if (antes == null) return `${dia}: ${plural(n, "llamada", "llamadas")}. Guardado.`;
+  if (antes === n) return `${dia} ya tenía ${plural(n, "llamada", "llamadas")}. Sin cambios.`;
+  return `${dia}: ${plural(n, "llamada", "llamadas")}. Reemplazó a ${nf.format(antes)}.`;
+}
+
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const f = $("fechaIn").value;
+  const n = leerNumero($("cant").value, "msg");
+  if (n == null) return;
+  const antes = valorDe(f);
+  conBoton($("guardar"), async () => {
+    const ok = await fijar(f, n, "msg");
+    if (ok) {
+      avisar("msg", textoGuardado(f === hoyLocal() ? "Hoy" : may(fLarga.format(aFecha(f))), n, antes)
+        + (f > hoyLocal() ? " Es un día futuro: contará en las estadísticas cuando llegue." : ""));
+      $("cant").value = "";
+    }
+    return ok;
+  });
+};
+
+async function borrar(f, opener) {
+  const si = await confirmar(`Se borrará el registro del ${fCompleta.format(aFecha(f))}. No se puede deshacer.`, opener);
+  if (!si) return;
+  try { await api("DELETE", "/api/registro/" + f); avisar("msg", "Día borrado."); }
+  catch (e) { avisar("msg", e.message, true); }
+}
+$("borrarDia").onclick = e => borrar($("fechaIn").value, e.currentTarget);
+
+$("historial").onclick = e => {
+  if (e.target.closest?.("#verTodo")) { verTodo = !verTodo; pintarHistorial(); return; }
+  const del = e.target.closest?.("[data-del]");
+  if (del) return borrar(del.dataset.del, del);
+  const ed = e.target.closest?.("[data-ed]")?.dataset.ed;
+  if (!ed) return;
+  $("fechaIn").value = ed;
+  $("cant").value = valorDe(ed);
+  sincronizarForm(); avisar("msg", "");
+  $("form").scrollIntoView({ behavior: reducir.matches ? "auto" : "smooth", block: "center" });
+  $("cant").focus({ preventScroll: true });
+  $("cant").select();
+};
+
+/* ---------- hoja de confirmación (en vez del confirm() de Windows) ---------- */
+let resolverHoja = null, focoPrevio = null;
+function confirmar(texto, opener) {
+  focoPrevio = opener || document.activeElement;
+  $("hojaTexto").textContent = texto;
+  const v = $("velo");
+  v.classList.remove("saliendo");
+  v.hidden = false;
+  $("hojaCancelar").focus();
+  return new Promise(res => { resolverHoja = res; });
+}
+function cerrarHoja(resultado) {
+  if (!resolverHoja) return;
+  const res = resolverHoja; resolverHoja = null;
+  const v = $("velo");
+  const fin = () => {
+    v.hidden = true; v.classList.remove("saliendo");
+    // el foco vuelve a quien abrió la hoja; si ese botón ya no está (fila borrada u oculto), va a la fecha
+    const ok = focoPrevio?.isConnected && getComputedStyle(focoPrevio).visibility !== "hidden";
+    (ok ? focoPrevio : $("fechaBtn")).focus({ preventScroll: true });   // si no, a la fecha del formulario
+  };
+  if (reducir.matches) fin();
+  else { v.classList.add("saliendo"); v.addEventListener("animationend", fin, { once: true }); }
+  res(resultado);
+}
+$("hojaCancelar").onclick = () => cerrarHoja(false);
+$("hojaBorrar").onclick = () => cerrarHoja(true);
+$("velo").addEventListener("pointerdown", e => { if (e.target === $("velo")) cerrarHoja(false); });
+$("velo").addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.preventDefault(); cerrarHoja(false); }
+  if (e.key === "Tab") {   // el foco no sale de la hoja
+    e.preventDefault();
+    (document.activeElement === $("hojaCancelar") ? $("hojaBorrar") : $("hojaCancelar")).focus();
+  }
+});
+
+/* ---------- calendario (sirve al formulario y al periodo del reporte) ---------- */
+const cal = { abierto: false, mes: null, activo: null, destino: null };
+// cada destino tiene: input (oculto con la fecha), btn (el que abre), alElegir(fecha)
+const destinoForm = {
+  input: $("fechaIn"), btn: $("fechaBtn"),
+  alElegir: f => { $("fechaIn").value = f; $("cant").value = ""; sincronizarForm(); avisar("msg", ""); },
+};
+
+function abrirCalendario(destino) {
+  cal.destino = destino;
+  const sel = destino.input.value || hoyLocal();
+  cal.activo = sel;
+  cal.mes = aFecha(sel.slice(0, 7));
+  pintarCalendario();
+  $("calendario").hidden = false;
+  colocarCalendario();
+  cal.abierto = true;
+  destino.btn.setAttribute("aria-expanded", "true");
+  enfocarDia();
+}
+function colocarCalendario() {
+  const r = cal.destino.btn.getBoundingClientRect(), c = $("calendario");
+  const w = c.offsetWidth, h = c.offsetHeight;
+  let top = r.bottom + 6;
+  const arriba = top + h > innerHeight - 8 && r.top - 6 - h > 8;
+  if (arriba) top = r.top - 6 - h;
+  const left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8));
+  c.style.setProperty("top", top + "px");
+  c.style.setProperty("left", left + "px");
+  c.classList.toggle("hacia-arriba", arriba);
+}
+function cerrarCalendario(devolverFoco) {
+  if (!cal.abierto) return;
+  cal.abierto = false;
+  $("calendario").hidden = true;
+  cal.destino.btn.setAttribute("aria-expanded", "false");
+  if (devolverFoco) cal.destino.btn.focus();
+}
+function pintarCalendario() {
+  const y = cal.mes.getFullYear(), m = cal.mes.getMonth();
+  $("calMes").textContent = may(fMes.format(cal.mes));
+  const off = (new Date(y, m, 1).getDay() + 6) % 7;
+  const dias = new Date(y, m + 1, 0).getDate();
+  const sel = cal.destino.input.value, hoy = hoyLocal();
+  const con = new Set(datos ? datos.registros.map(r => r.fecha) : []);
+  let h = "";
+  for (let i = 0; i < 42; i++) {     // siempre 6 filas: el calendario no cambia de alto
+    const d = i - off + 1;
+    if (d < 1 || d > dias) { h += "<span></span>"; continue; }
+    const f = `${y}-${p2(m + 1)}-${p2(d)}`;
+    const cls = [f === hoy ? "hoy-cal" : "", con.has(f) ? "con" : ""].join(" ").trim();
+    h += `<button type="button" data-f="${f}"${cls ? ` class="${cls}"` : ""} tabindex="${f === cal.activo ? 0 : -1}"
+      aria-pressed="${f === sel}"${f === hoy ? ' aria-current="date"' : ""}
+      aria-label="${may(fCompleta.format(aFecha(f)))}${con.has(f) ? ", con registro" : ""}">${d}</button>`;
+  }
+  $("calDias").innerHTML = h;
+}
+function enfocarDia() { $("calDias").querySelector(`[data-f="${cal.activo}"]`)?.focus(); }
+function moverActivo(dias, meses) {
+  const d = aFecha(cal.activo);
+  if (meses) {
+    const dia = d.getDate();
+    d.setDate(1); d.setMonth(d.getMonth() + meses);
+    d.setDate(Math.min(dia, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  } else d.setDate(d.getDate() + dias);
+  cal.activo = aTexto(d);
+  if (cal.activo.slice(0, 7) !== aTexto(cal.mes).slice(0, 7)) { cal.mes = aFecha(cal.activo.slice(0, 7)); }
+  pintarCalendario();
+  enfocarDia();
+}
+function elegirFecha(f) {
+  const destino = cal.destino;
+  destino.alElegir(f);
+  cerrarCalendario(true);
+}
+
+$("fechaBtn").onclick = () => cal.abierto ? cerrarCalendario(true) : abrirCalendario(destinoForm);
+$("calPrev").onclick = () => moverActivo(0, -1);
+$("calSig").onclick = () => moverActivo(0, 1);
+$("calHoy").onclick = () => elegirFecha(hoyLocal());
+$("calDias").onclick = e => { const b = e.target.closest?.("[data-f]"); if (b) elegirFecha(b.dataset.f); };
+$("calendario").addEventListener("keydown", e => {
+  const mov = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+  if (mov && e.target.closest?.("#calDias")) { e.preventDefault(); return moverActivo(mov); }
+  if (e.key === "PageUp") { e.preventDefault(); return moverActivo(0, -1); }
+  if (e.key === "PageDown") { e.preventDefault(); return moverActivo(0, 1); }
+  if (e.key === "Home" && e.target.closest?.("#calDias")) { e.preventDefault(); return moverActivo(-((aFecha(cal.activo).getDay() + 6) % 7)); }
+  if (e.key === "End" && e.target.closest?.("#calDias")) { e.preventDefault(); return moverActivo(6 - (aFecha(cal.activo).getDay() + 6) % 7); }
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cerrarCalendario(true); }
+  if (e.key === "Tab") cerrarCalendario(false);
+});
+// se cierra solo: clic fuera, desplazar, cambiar el tamaño o perder el foco de la ventana
+document.addEventListener("pointerdown", e => {
+  if (cal.abierto && !$("calendario").contains(e.target) && !cal.destino.btn.contains(e.target)) cerrarCalendario(false);
+});
+addEventListener("resize", () => cerrarCalendario(false), { passive: true });
+addEventListener("blur", () => cerrarCalendario(false));
+
+/* ---------- exportar a Excel y reporte PDF ---------- */
+const exp = { formato: "xlsx", periodo: "mes", otroMes: null, opener: null };
+const fRangoIntl = new Intl.DateTimeFormat("es", { weekday: "long", day: "numeric", month: "long" });
+const fRango = { format: d => fRangoIntl.format(d).replace(",", "") };   // «martes 10 de noviembre», sin coma
+const mesDe = f => f.slice(0, 7);
+const mesAnterior = m => { const d = aFecha(m); d.setMonth(d.getMonth() - 1); return aTexto(d).slice(0, 7); };
+const finMes = m => { const d = aFecha(m); return aTexto(new Date(d.getFullYear(), d.getMonth() + 1, 0)); };
+function lunesDe(f) { const d = aFecha(f); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return aTexto(d); }
+function sumarDias(f, n) { const d = aFecha(f); d.setDate(d.getDate() + n); return aTexto(d); }
+
+const destinoDesde = { input: $("expDesde"), btn: $("expDesdeBtn"), alElegir: f => { $("expDesde").value = f; pintarExp(); } };
+const destinoHasta = { input: $("expHasta"), btn: $("expHastaBtn"), alElegir: f => { $("expHasta").value = f; pintarExp(); } };
+$("expDesdeBtn").onclick = () => cal.abierto ? cerrarCalendario(true) : abrirCalendario(destinoDesde);
+$("expHastaBtn").onclick = () => cal.abierto ? cerrarCalendario(true) : abrirCalendario(destinoHasta);
+
+// qué pedirle al servidor según el periodo elegido
+function pedidoExp() {
+  const hoy = hoyLocal(), mes = mesDe(hoy);
+  switch (exp.periodo) {
+    case "hoy": return { desde: hoy, hasta: hoy };
+    case "semana": { const l = lunesDe(hoy); return { desde: l, hasta: sumarDias(l, 6) }; }
+    case "mes": return { desde: mes + "-01", hasta: finMes(mes) };
+    case "anterior": return { mes, comparar: mesAnterior(mes) };
+    case "otro": return exp.otroMes ? { mes, comparar: exp.otroMes } : null;
+    case "rango": {
+      let a = $("expDesde").value, b = $("expHasta").value;
+      if (a > b) [a, b] = [b, a];
+      return { desde: a, hasta: b };
+    }
+  }
+}
+
+function textoRango(desde, hasta) {
+  if (desde === hasta) return may(fRango.format(aFecha(desde))) + ".";
+  const mismoAno = desde.slice(0, 4) === hasta.slice(0, 4);
+  const fin = mismoAno ? fRango.format(aFecha(hasta)) : fCompleta.format(aFecha(hasta));
+  return `Del ${fRango.format(aFecha(desde))} al ${fin}${mismoAno ? ` de ${desde.slice(0, 4)}` : ""}.`;
+}
+
+function pintarExp() {
+  document.querySelectorAll("#expPeriodos [data-p]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.p === exp.periodo)));
+  $("expOtro").hidden = exp.periodo !== "otro";
+  $("expRango").hidden = exp.periodo !== "rango";
+  $("expDesdeTxt").textContent = sinPunto(fCampo.format(aFecha($("expDesde").value)));
+  $("expHastaTxt").textContent = sinPunto(fCampo.format(aFecha($("expHasta").value)));
+
+  // meses con registros para comparar (todos menos el actual)
+  const mesAct = mesDe(hoyLocal());
+  const otros = datos.meses.map(m => m.mes).filter(m => m !== mesAct).reverse();
+  if (exp.otroMes && !otros.includes(exp.otroMes)) exp.otroMes = null;
+  $("expMeses").innerHTML = otros.length
+    ? otros.map(m => `<button type="button" data-m="${m}" aria-pressed="${m === exp.otroMes}">${nombreMes(m)}</button>`).join("")
+    : `<p class="exp-label">Aún no hay otros meses con registros.</p>`;
+
+  const q = pedidoExp();
+  let txt;
+  if (!q) txt = "Elige el mes con el que quieres comparar.";
+  else if (q.mes) {
+    const dA = datos.registros.filter(r => mesDe(r.fecha) === q.mes).length, dB = datos.registros.filter(r => mesDe(r.fecha) === q.comparar).length;
+    txt = `${nombreMes(q.mes)} frente a ${nombreMes(q.comparar).toLowerCase()}. ${plural(dA, "día", "días")} con registros contra ${plural(dB, "día", "días")}.`;
+  } else {
+    const n = datos.registros.filter(r => r.fecha >= q.desde && r.fecha <= q.hasta).length;
+    txt = `${textoRango(q.desde, q.hasta)} ${n ? plural(n, "día", "días") + " con registros." : "Sin registros en este periodo."}`;
+  }
+  $("expResumen").textContent = txt;
+  $("expDescargar").disabled = !q;
+}
+
+function abrirExp(formato, opener) {
+  exp.formato = formato;
+  exp.opener = opener;
+  $("expTitulo").textContent = formato === "xlsx" ? "Generar reporte en Excel" : "Generar reporte en PDF";
+  $("expDescargar").textContent = formato === "xlsx" ? "Descargar Excel" : "Descargar PDF";
+  if (!$("expDesde").value) { $("expDesde").value = mesDe(hoyLocal()) + "-01"; $("expHasta").value = hoyLocal(); }
+  avisar("expMsg", "");
+  pintarExp();
+  const v = $("veloExp");
+  v.classList.remove("saliendo");
+  v.hidden = false;
+  document.querySelector(`#expPeriodos [data-p="${exp.periodo}"]`).focus();
+}
+function cerrarExp() {
+  const v = $("veloExp");
+  if (v.hidden) return;
+  cerrarCalendario(false);
+  const fin = () => { v.hidden = true; v.classList.remove("saliendo"); exp.opener?.focus({ preventScroll: true }); };
+  if (reducir.matches) fin();
+  else { v.classList.add("saliendo"); v.addEventListener("animationend", fin, { once: true }); }
+}
+
+$("btnExcel").onclick = e => abrirExp("xlsx", e.currentTarget);
+$("btnPdf").onclick = e => abrirExp("pdf", e.currentTarget);
+$("expCancelar").onclick = cerrarExp;
+$("expPeriodos").onclick = e => {
+  const b = e.target.closest?.("[data-p]");
+  if (!b) return;
+  exp.periodo = b.dataset.p;
+  avisar("expMsg", "");
+  pintarExp();
+};
+$("expMeses").onclick = e => {
+  const b = e.target.closest?.("[data-m]");
+  if (!b) return;
+  exp.otroMes = b.dataset.m;
+  pintarExp();
+};
+$("veloExp").addEventListener("pointerdown", e => { if (e.target === $("veloExp")) cerrarExp(); });
+$("veloExp").addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.preventDefault(); cerrarExp(); }
+  if (e.key === "Tab") {   // el foco no sale de la hoja
+    const f = [...$("veloExp").querySelectorAll("button:not([disabled])")].filter(x => x.offsetParent !== null);
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+  }
+});
+
+$("expDescargar").onclick = async () => {
+  const q = pedidoExp();
+  if (!q) return;
+  const b = $("expDescargar"), texto = b.textContent;
+  b.disabled = true;
+  b.textContent = "Preparando…";
+  avisar("expMsg", "");
+  try {
+    const params = new URLSearchParams({ formato: exp.formato, ...q });
+    const r = await fetch("/api/exportar?" + params, { cache: "no-store" });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "No se pudo generar el archivo.");
+    const nombre = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || `llamadas.${exp.formato}`;
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = nombre;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    avisar("expMsg", `Descargado: ${nombre}`);
+  } catch (e) { avisar("expMsg", e.message, true); }
+  finally { b.disabled = false; b.textContent = texto; }
+};
+
+/* ---------- barras de desplazamiento: visibles solo al desplazar ---------- */
+// un solo temporizador por elemento: cada evento de scroll solo anota la hora
+const ultimoScroll = new WeakMap();
+function marcarDesplazando(el) {
+  const yaMarcado = ultimoScroll.has(el);
+  ultimoScroll.set(el, performance.now());
+  if (yaMarcado) return;
+  el.classList.add("desplazando");
+  const revisar = () => {
+    const quieto = performance.now() - ultimoScroll.get(el);
+    if (quieto >= 900) { el.classList.remove("desplazando"); ultimoScroll.delete(el); }
+    else setTimeout(revisar, 900 - quieto);
+  };
+  setTimeout(revisar, 900);
+}
+document.addEventListener("scroll", e => {
+  if (cal.abierto) cerrarCalendario(false);
+  marcarDesplazando(e.target === document ? document.documentElement : e.target);
+}, { passive: true, capture: true });
+let cercaPendiente = false;
+addEventListener("pointermove", e => {
+  if (cercaPendiente || e.pointerType !== "mouse") return;
+  cercaPendiente = true;
+  requestAnimationFrame(() => {
+    cercaPendiente = false;
+    if (e.clientX > innerWidth - 16) marcarDesplazando(document.documentElement);
+  });
+}, { passive: true });
+
+/* ---------- modo día / noche: círculo que crece desde el botón ---------- */
+let temaEnCurso = false;
+let colaTema = Promise.resolve();
+const temaActual = () => document.documentElement.dataset.tema === "oscuro" ? "oscuro" : "claro";
+function ponerTema(t) {
+  document.documentElement.dataset.tema = t;
+}
+function guardarTema(t, inicial = false) {
+  try { localStorage.setItem("tema", t); } catch {}
+  colaTema = colaTema.then(async () => {
+    const respuesta = await fetch("/api/tema", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tema: t, inicial }),
+      keepalive: true
+    });
+    if (!respuesta.ok) throw new Error("No se pudo guardar el tema en el contador");
+  }).catch(error => console.warn(error.message));
+}
+function iconoTema() {
+  const o = temaActual() === "oscuro";
+  const b = $("tema");
+  b.dataset.icono = o ? "sol" : "luna";
+  b.setAttribute("aria-label", o ? "Cambiar a modo día" : "Cambiar a modo noche");
+  b.title = o ? "Modo día" : "Modo noche";
+}
+$("tema").addEventListener("click", () => {
+  if (temaEnCurso) return;                         // un segundo clic cortaría el primero a medias
+  const boton = $("tema");
+  const nuevo = temaActual() === "oscuro" ? "claro" : "oscuro";
+  guardarTema(nuevo);
+  if (reducir.matches || !document.startViewTransition) { ponerTema(nuevo); iconoTema(); return; }
+  const r = boton.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  // 10 % más allá de la esquina más lejana: queda cubierta antes de que la curva frene
+  const radio = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) * 1.1;
+  temaEnCurso = true;
+  const t = document.startViewTransition(() => ponerTema(nuevo));
+  t.ready.then(() => {
+    const o = { duration: 460, easing: "cubic-bezier(.6, 0, .3, 1)" };
+    document.documentElement.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radio}px at ${x}px ${y}px)`] },
+      { ...o, pseudoElement: "::view-transition-new(root)" });
+    if (nuevo === "oscuro")   // lo viejo solo se apaga un poco; nunca se escala
+      document.documentElement.animate({ filter: ["brightness(1)", "brightness(.72)"] },
+        { ...o, pseudoElement: "::view-transition-old(root)" });
+  }).catch(() => {});
+  t.finished.then(iconoTema, iconoTema).finally(() => { temaEnCurso = false; });
+});
+iconoTema();
+if (!document.documentElement.dataset.temaGuardado) {
+  // Migra la elección anterior del navegador solo si todavía no hay una preferencia del contador.
+  try {
+    const anterior = localStorage.getItem("tema");
+    if (anterior === "claro" || anterior === "oscuro") guardarTema(anterior, true);
+  } catch {}
+}
+
+/* ---------- inicio ---------- */
+$("fechaIn").value = hoyLocal();
+api("GET", "/api/resumen").catch(e => {
+  document.documentElement.classList.remove("cargando");
+  avisar("msg", e.message, true);
+});
+</script>
+</body>
+</html>

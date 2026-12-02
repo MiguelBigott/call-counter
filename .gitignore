@@ -1,0 +1,19 @@
+# Registros de llamadas, preferencias y reportes locales
+/llamadas.json
+/llamadas.json.*
+*.tema
+*.tmp
+*.xlsx
+*.pdf
+
+# Compilaciones y material de trabajo
+/*.exe
+/*.exe~
+/contador-llamadas
+/call-counter
+/dist/
+/.qa/
+/.impeccable/
+/.claude/
+/.codex/
+/propuestas-logo/
