@@ -101,8 +101,11 @@
 
   /* ================= marco de escritorio ================= */
   .barra-ventana { display: none; }
+  :root[data-escritorio] { overflow: hidden; }
+  :root[data-escritorio] body { display: flex; flex-direction: column; height: 100vh; }
+  :root[data-escritorio] .contenido-app { flex: 1; min-height: 0; overflow: auto; }
   :root[data-escritorio] .barra-ventana {
-    position: sticky; top: 0; z-index: 140; display: flex; height: 36px;
+    position: relative; z-index: 140; display: flex; flex: none; height: 48px;
     background: var(--fondo-2); border-bottom: 1px solid var(--linea-suave);
     color: var(--texto-2); user-select: none; -webkit-user-select: none;
   }
@@ -111,23 +114,26 @@
     font-size: 12px; font-weight: 600; letter-spacing: 0; cursor: default; touch-action: none;
   }
   .arrastre-ventana img { width: 16px; height: 16px; pointer-events: none; }
-  .controles-ventana { display: flex; align-items: center; gap: 1px; padding-inline: 4px 9px; }
+  .controles-ventana { display: flex; }
   .control-ventana {
-    display: grid; place-items: center; position: relative; width: 24px; height: 26px;
-    padding: 0; border: 0; border-radius: 8px; background: transparent; color: #1f1f24; cursor: pointer;
+    display: grid; place-items: center; width: 46px; height: 100%;
+    padding: 0; border: 0; border-radius: 0; background: transparent; color: #1f1f24; cursor: pointer;
   }
-  .control-ventana::before {
-    content: ""; position: absolute; width: 13px; height: 13px; border-radius: 50%;
+  .control-ventana:focus-visible { outline-offset: -4px; }
+  .disco-ventana {
+    display: grid; place-items: center; width: 13px; height: 13px; border-radius: 50%;
     background: var(--semaforo); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .13);
   }
   .control-ventana[data-accion="minimizar"] { --semaforo: #ffbd2e; }
   .control-ventana[data-accion="maximizar"] { --semaforo: #28c840; }
   .control-ventana[data-accion="cerrar"] { --semaforo: #ff5f57; }
-  .marca-ventana { z-index: 1; opacity: 0; font: 700 13px/1 var(--font); }
+  .marca-ventana { display: block; width: 9px; height: 9px; opacity: 0; }
+  .control-ventana:not([data-maximizada]) .marca-restaurar,
+  .control-ventana[data-maximizada] .marca-maximizar { display: none; }
   .controles-ventana:hover .marca-ventana, .control-ventana:focus-visible .marca-ventana { opacity: 1; }
-  .control-ventana:active::before { filter: brightness(.85); }
+  .control-ventana:active .disco-ventana { filter: brightness(.85); }
   @media (forced-colors: active) {
-    .control-ventana::before { box-shadow: none; border: 1px solid ButtonText; }
+    .disco-ventana { box-shadow: none; border: 1px solid ButtonText; }
     .marca-ventana { opacity: 1; }
   }
 
@@ -493,11 +499,27 @@
     <span>Call Counter</span>
   </div>
   <div class="controles-ventana" id="controlesVentana" role="group" aria-label="Controles de ventana">
-    <button type="button" class="control-ventana" data-accion="minimizar" aria-label="Minimizar" title="Minimizar"><span class="marca-ventana" aria-hidden="true">−</span></button>
-    <button type="button" class="control-ventana" data-accion="maximizar" id="maximizarVentana" aria-label="Maximizar" title="Maximizar"><span class="marca-ventana" aria-hidden="true">+</span></button>
-    <button type="button" class="control-ventana" data-accion="cerrar" aria-label="Cerrar" title="Cerrar"><span class="marca-ventana" aria-hidden="true">×</span></button>
+    <button type="button" class="control-ventana" data-accion="minimizar" aria-label="Minimizar" title="Minimizar">
+      <span class="disco-ventana" aria-hidden="true">
+        <svg class="marca-ventana" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M2 5h6"/></svg>
+      </span>
+    </button>
+    <button type="button" class="control-ventana" data-accion="maximizar" id="maximizarVentana" aria-label="Maximizar" title="Maximizar">
+      <span class="disco-ventana" aria-hidden="true">
+        <svg class="marca-ventana" viewBox="0 0 10 10" fill="currentColor">
+          <path class="marca-maximizar" d="M5 1.5h3.5V5ZM5 8.5H1.5V5Z"/>
+          <path class="marca-restaurar" d="M2.1 5.7h3.6v-3.6ZM7.9 4.3H4.3v3.6Z"/>
+        </svg>
+      </span>
+    </button>
+    <button type="button" class="control-ventana" data-accion="cerrar" aria-label="Cerrar" title="Cerrar">
+      <span class="disco-ventana" aria-hidden="true">
+        <svg class="marca-ventana" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="m2.7 2.7 4.6 4.6m0-4.6L2.7 7.3"/></svg>
+      </span>
+    </button>
   </div>
 </div>
+<div class="contenido-app" id="contenidoApp">
 <main>
   <header class="cabecera">
     <div>
@@ -616,7 +638,8 @@
     </section>
   </div>
 </main>
-<footer class="pie-app">Call Counter · Creado por Miguel Bigott · Versión 1.1.1</footer>
+<footer class="pie-app">Call Counter · Creado por Miguel Bigott · Versión 1.1.2</footer>
+</div>
 
 <!-- calendario flotante -->
 <div class="calendario" id="calendario" role="dialog" aria-label="Elegir fecha" hidden>
@@ -1463,6 +1486,8 @@ $("expDescargar").onclick = async () => {
 };
 
 /* ---------- barras de desplazamiento: visibles solo al desplazar ---------- */
+const marcoEscritorio = document.documentElement.hasAttribute("data-escritorio");
+const zonaDesplazamiento = marcoEscritorio ? $("contenidoApp") : document.documentElement;
 // un solo temporizador por elemento: cada evento de scroll solo anota la hora
 const ultimoScroll = new WeakMap();
 function marcarDesplazando(el) {
@@ -1487,13 +1512,11 @@ addEventListener("pointermove", e => {
   cercaPendiente = true;
   requestAnimationFrame(() => {
     cercaPendiente = false;
-    if (e.clientX > innerWidth - 16) marcarDesplazando(document.documentElement);
+    if (e.clientX > innerWidth - 16 && e.clientY >= zonaDesplazamiento.offsetTop) marcarDesplazando(zonaDesplazamiento);
   });
 }, { passive: true });
 
 /* ---------- barra de título de Windows ---------- */
-const marcoEscritorio = document.documentElement.hasAttribute("data-escritorio");
-
 function actualizarMarco(accion) {
   if (!marcoEscritorio) return;
   window.ventanaApp(accion, [0, 0]).then(maximizada => {
@@ -1501,7 +1524,7 @@ function actualizarMarco(accion) {
     const etiqueta = maximizada ? "Restaurar tamaño" : "Maximizar";
     boton.setAttribute("aria-label", etiqueta);
     boton.title = etiqueta;
-    boton.firstElementChild.textContent = maximizada ? "↙" : "+";
+    boton.toggleAttribute("data-maximizada", maximizada);
   }).catch(error => console.warn(error));
 }
 
